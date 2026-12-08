@@ -1,5 +1,5 @@
 import type { InferSelectModel } from 'drizzle-orm';
-import type { adminNotifications, applets, applications, auditLogs, bookings, clients, companies, coordinators, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
+import type { adminNotifications, applets, applications, auditLogs, bookings, clients, companies, coordinators, customForms, formResponses, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
 
 // ---------- constants shared by the browser and the API ----------
 
@@ -117,6 +117,17 @@ export function answerProblem(question: FormField, value: string): 'option' | 'u
   if (question.type === 'checkbox' && !value.split(', ').every((option) => question.options.includes(option))) return 'option';
   if (question.type === 'url' && !/^https?:\/\/\S+$/i.test(value)) return 'url';
   return undefined;
+}
+
+/** What is wrong with each answer of a form (missing, or not fitting its question), by question id: the booking form and custom forms show these. */
+export function answerErrors(questions: FormField[], answers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    questions.flatMap((q) => {
+      const value = answers[q.id]?.trim() ?? '';
+      const problem = value ? answerProblem(q, value) : undefined;
+      return q.required && !value ? [[q.id, `${q.label} is required`]] : problem ? [[q.id, problem === 'url' ? `${q.label} must be a web address starting with http:// or https://` : `Choose a valid ${q.label}`]] : [];
+    }),
+  );
 }
 
 /**
@@ -404,6 +415,11 @@ export type Application = Wire<InferSelectModel<typeof applications>>;
 export type Workshop = Wire<InferSelectModel<typeof workshops>>;
 export type Participant = Wire<InferSelectModel<typeof workshopParticipants>>;
 export type Applet = Wire<InferSelectModel<typeof applets>>;
+/** A form built from scratch in the Form builder, with how many answers it has had (GET /api/forms). */
+export type CustomForm = Wire<InferSelectModel<typeof customForms>> & { responseCount: number };
+export type FormResponse = Wire<InferSelectModel<typeof formResponses>>;
+/** What the public page of a custom form shows (GET /api/forms?slug=...). */
+export type PublicForm = Pick<CustomForm, 'id' | 'name' | 'description' | 'questions'>;
 /** questions = the booking form, postQuestions = the post-consultation form (defaults when not customised). */
 export type Module = Wire<InferSelectModel<typeof modules>> & { questions: FormField[]; postQuestions: FormField[] };
 

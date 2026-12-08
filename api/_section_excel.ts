@@ -1,11 +1,11 @@
 import ExcelJS from 'exceljs';
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { audit, db, HttpError, type AuthUser } from './_lib.js';
 import { norm } from './_excel.js';
 import { addSheet, importTemplate, readUpload } from './_excel_file.js';
 import { parseDate, splitTable } from './_import.js';
 import { appletValues, participantValues, workshopCode } from './_sections.js';
-import { applets, workshopParticipants, workshops } from './_schema.js';
+import { applets, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
 import { kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
 
 /**
@@ -109,6 +109,23 @@ export async function exportSection(section: ExcelSection, settings: AppSettings
     count = rows.length;
   }
   return { buffer: await workbook.xlsx.writeBuffer(), count };
+}
+
+/** A custom form's answers, one row per response (newest first), one column per question as the form has them now. */
+export async function exportFormResponses(formId: string, settings: AppSettings) {
+  const [form] = await db.select().from(customForms).where(eq(customForms.id, formId));
+  if (!form) throw new HttpError(404, 'Form not found');
+  const responses = await db.select().from(formResponses).where(eq(formResponses.formId, formId)).orderBy(desc(formResponses.createdAt));
+  const when = (date: Date) => date.toLocaleString(settings.timezone.locale, { timeZone: settings.timezone.tz, dateStyle: 'medium', timeStyle: 'short' });
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = settings.brand.name;
+  addSheet(
+    workbook,
+    form.name,
+    [{ header: 'Submitted', width: 22 }, ...form.questions.map((q) => ({ header: q.label, width: Math.min(40, Math.max(14, q.label.length + 2)) }))],
+    responses.map((r) => [when(r.createdAt), ...form.questions.map((q) => r.answers[q.id] ?? '')]),
+  );
+  return { buffer: await workbook.xlsx.writeBuffer(), name: form.name, count: responses.length };
 }
 
 /** The empty file to fill in, with a "How to fill" tab. */

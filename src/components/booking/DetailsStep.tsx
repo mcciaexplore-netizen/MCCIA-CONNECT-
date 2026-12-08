@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import ClientFields from '../ui/ClientFields';
 import QuestionFields from '../ui/QuestionFields';
-import { answerProblem, validateClient, type ClientInput, type FormField } from '../../types';
+import { answerErrors as checkAnswers, validateClient, type ClientInput, type FormField } from '../../types';
 
 interface Props {
   questions: FormField[];
@@ -22,13 +22,7 @@ export default function DetailsStep({ questions, client, onClient, answers, onAn
   const next = (e: FormEvent) => {
     e.preventDefault();
     const problems = validateClient(client, !lockClient);
-    const missing = Object.fromEntries(
-      questions.flatMap((q) => {
-        const value = answers[q.id]?.trim() ?? '';
-        const problem = value ? answerProblem(q, value) : undefined;
-        return q.required && !value ? [[q.id, `${q.label} is required`]] : problem ? [[q.id, problem === 'url' ? `${q.label} must be a web address starting with http:// or https://` : `Choose a valid ${q.label}`]] : [];
-      }),
-    );
+    const missing = checkAnswers(questions, answers);
     setClientErrors(problems);
     setAnswerErrors(missing);
     if (!Object.keys(problems).length && !Object.keys(missing).length) onNext();

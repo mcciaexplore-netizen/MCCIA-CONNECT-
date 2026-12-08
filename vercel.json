@@ -17,7 +17,7 @@
       "destination": "/api/coordinators?password=:id"
     },
     {
-      "source": "/api/:section(applications|applets|workshops|participants)",
+      "source": "/api/:section(applications|applets|workshops|participants|forms)",
       "destination": "/api/modules?section=:section"
     },
     {

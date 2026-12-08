@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { audit, db, handler, HttpError, loadPostQuestions, loadSettings, needString, optString, readBody, requireUser, UUID } from '../_lib.js';
 import { count, studioDate } from '../_availability.js';
 import { exportAuditExcel, exportFilteredExcel, importTemplate, readUpload } from '../_excel_file.js';
-import { EXCEL_SECTIONS, exportSection, importSection, sectionTemplate, type ExcelSection } from '../_section_excel.js';
+import { EXCEL_SECTIONS, exportFormResponses, exportSection, importSection, sectionTemplate, type ExcelSection } from '../_section_excel.js';
 import { guideRows, importRows, importTargets, splitTable, suggestMapping } from '../_import.js';
 import { SHEETS } from '../_live_excel.js';
 import { modules } from '../_schema.js';
@@ -38,7 +38,7 @@ async function moduleOf(id: unknown) {
 
 // GET /api/excel/download. Generates the workbook fresh from Neon:
 // one file, one tab per module. ?modules=all (default) or ?modules=ai-consultation,applet-setup;
-// ?ids=a,b limits it to those tickets (the tickets list's "Export Excel"); ?audit=1 is the audit log instead (one "Audit Logs" tab).
+// ?ids=a,b limits it to those tickets (the tickets list's "Export Excel"); ?audit=1 is the audit log instead (one "Audit Logs" tab); ?form=<id> a custom form's responses.
 const download = handler({
   GET: async (req, url) => {
     const user = await requireUser(req, 'super_admin');
@@ -49,6 +49,15 @@ const download = handler({
       const { buffer, count } = await exportSection(section, settings);
       await audit(user, 'export.excel', 'export', null, undefined, { section, rows: count });
       return workbook(buffer, `${brand}-${sectionFile[section]}-${today}.xlsx`);
+    }
+
+    // ?form=<id>: one custom form's responses.
+    const formId = url.searchParams.get('form');
+    if (formId) {
+      if (!UUID.test(formId)) throw new HttpError(404, 'Form not found');
+      const { buffer, name, count: rows } = await exportFormResponses(formId, settings);
+      await audit(user, 'export.excel', 'export', null, undefined, { form: name, rows });
+      return workbook(buffer, `${brand}-${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'Form'}-${today}.xlsx`);
     }
 
     if (url.searchParams.get('audit')) {

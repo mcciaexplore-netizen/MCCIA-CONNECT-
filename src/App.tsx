@@ -10,6 +10,7 @@ import BookingPage from './pages/public/BookingPage';
 import ConfirmationPage from './pages/public/ConfirmationPage';
 import FeedbackPage from './pages/public/FeedbackPage';
 import PreDevBriefPage from './pages/public/PreDevBriefPage';
+import FormPage from './pages/public/FormPage';
 import Landing from './pages/public/Landing';
 import Login from './pages/Login';
 
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="/confirmed/:bookingId" element={<ConfirmationPage />} />
         <Route path="/feedback/:token" element={<FeedbackPage />} />
         <Route path="/predev/:token" element={<PreDevBriefPage />} />
+        <Route path="/form/:slug" element={<FormPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

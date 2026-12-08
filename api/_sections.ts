@@ -1,13 +1,14 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
-import { audit, db, HttpError, isUniqueViolation, needString, optString, readBody, requireUser, UUID } from './_lib.js';
-import { applets, applications, workshopParticipants, workshops } from './_schema.js';
-import { BOOKING_MODES, kindOfCode, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type WorkshopStatus } from '../src/types/index.js';
+import { asc, count, desc, eq, sql } from 'drizzle-orm';
+import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needString, optString, readBody, requireUser, slugify, UUID } from './_lib.js';
+import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
+import { applets, applications, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
+import { answerProblem, BOOKING_MODES, kindOfCode, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
 
 /**
  * The Applications, Applets and Workshops pages. They have no function of their own (Vercel Hobby allows 12): /api/applications,
- * /api/applets, /api/workshops and /api/participants are rewrites onto /api/modules?section=..., which hands the request to these.
+ * /api/applets, /api/workshops, /api/participants and /api/forms are rewrites onto /api/modules?section=..., which hands the request to these.
  */
-export const SECTIONS = ['applications', 'applets', 'workshops', 'participants'] as const;
+export const SECTIONS = ['applications', 'applets', 'workshops', 'participants', 'forms'] as const;
 export type Section = (typeof SECTIONS)[number];
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -214,13 +215,100 @@ async function participantsApi(req: Request, method: Method) {
   return row;
 }
 
+// ---------- Custom forms: built from scratch by admins, answered by anyone on /form/:slug ----------
+
+/** Who answered may be anyone with the link: 10 forms per IP per hour (signed-in staff are not limited). Only the form's own questions are kept. */
+async function submitForm(req: Request, body: Record<string, unknown>) {
+  const slug = needString(body.slug, 'Form');
+  const [form] = await db.select().from(customForms).where(eq(customForms.slug, slug));
+  if (!form) throw new HttpError(404, 'This form does not exist');
+  if (!form.isActive) throw new HttpError(410, 'This form is closed and no longer takes answers');
+  const ip = (await getUser(req)) ? null : clientIp(req);
+  if (ip) await reserveAttempt('form', ip);
+  try {
+    const answers: Record<string, string> = {};
+    const given = (body.answers ?? {}) as Record<string, unknown>;
+    for (const question of form.questions) {
+      const value = optString(given[question.id]);
+      if (question.required && !value) throw new HttpError(400, `"${question.label}" is required`);
+      if (value && answerProblem(question, value)) throw new HttpError(400, `Invalid answer for ${question.label}`);
+      if (value) answers[question.id] = value.slice(0, 5000);
+    }
+    const [row] = await db.insert(formResponses).values({ formId: form.id, answers }).returning({ id: formResponses.id });
+    return { id: row.id };
+  } catch (e) {
+    if (ip) await refundAttempt('form', ip); // nothing was saved, so it does not count
+    throw e;
+  }
+}
+
+/** A new form's link: its name, or the name with a number after it when that link is taken. */
+async function freeSlug(name: string) {
+  const base = slugify(name) || 'form';
+  const taken = new Set((await db.select({ slug: customForms.slug }).from(customForms).where(sql`${customForms.slug} like ${`${base}%`}`)).map((r) => r.slug));
+  let slug = base;
+  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+async function formsApi(req: Request, method: Method, url: URL) {
+  if (method === 'GET' && url.searchParams.has('slug')) {
+    const [form] = await db.select().from(customForms).where(eq(customForms.slug, url.searchParams.get('slug') ?? ''));
+    if (!form) throw new HttpError(404, 'This form does not exist');
+    if (!form.isActive) throw new HttpError(410, 'This form is closed and no longer takes answers');
+    return cached({ id: form.id, name: form.name, description: form.description, questions: form.questions } satisfies PublicForm, 30);
+  }
+  if (method === 'POST' && url.searchParams.has('submit')) return await submitForm(req, await readBody(req));
+
+  const user = await requireUser(req, 'super_admin');
+  if (method === 'GET') {
+    const formId = url.searchParams.get('responses');
+    if (formId) return UUID.test(formId) ? await db.select().from(formResponses).where(eq(formResponses.formId, formId)).orderBy(desc(formResponses.createdAt)) : [];
+    const counts = new Map((await db.select({ formId: formResponses.formId, n: count() }).from(formResponses).groupBy(formResponses.formId)).map((r) => [r.formId, r.n]));
+    return (await db.select().from(customForms).orderBy(asc(customForms.name))).map((f) => ({ ...f, responseCount: counts.get(f.id) ?? 0 }));
+  }
+  const body = await readBody(req);
+  if (method === 'DELETE') {
+    if (body.responseId !== undefined) {
+      const responseId = needString(body.responseId, 'Response');
+      const [gone] = UUID.test(responseId) ? await db.delete(formResponses).where(eq(formResponses.id, responseId)).returning() : [];
+      if (!gone) throw new HttpError(404, 'Response not found');
+      await audit(user, 'form.response_deleted', 'form', gone.formId, gone.answers);
+      return gone;
+    }
+    const [gone] = await db.delete(customForms).where(eq(customForms.id, idOf(body, 'Form'))).returning(); // its responses go with it (on delete cascade)
+    if (!gone) throw new HttpError(404, 'Form not found');
+    await audit(user, 'form.deleted', 'form', gone.id, { name: gone.name, slug: gone.slug });
+    return { ...gone, responseCount: 0 };
+  }
+  if (method === 'POST') {
+    const name = needString(body.name, 'Name');
+    const [row] = await db.insert(customForms).values({ name, slug: await freeSlug(name), description: optString(body.description) || null }).returning();
+    await audit(user, 'form.created', 'form', row.id, undefined, { name, slug: row.slug });
+    return { ...row, responseCount: 0 };
+  }
+  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
+  const values: Partial<typeof customForms.$inferInsert> = {};
+  if (body.name !== undefined) values.name = needString(body.name, 'Name');
+  if (body.description !== undefined) values.description = optString(body.description) || null;
+  if (body.isActive !== undefined) values.isActive = Boolean(body.isActive);
+  if (body.questions !== undefined) values.questions = cleanQuestions(body.questions);
+  const id = idOf(body, 'Form');
+  const [row] = Object.keys(values).length ? await db.update(customForms).set(values).where(eq(customForms.id, id)).returning() : await db.select().from(customForms).where(eq(customForms.id, id));
+  if (!row) throw new HttpError(404, 'Form not found');
+  await audit(user, 'form.updated', 'form', row.id, undefined, { name: row.name, isActive: row.isActive, questions: row.questions.length });
+  const [{ n }] = await db.select({ n: count() }).from(formResponses).where(eq(formResponses.formId, row.id));
+  return { ...row, responseCount: n };
+}
+
 /** Which section a request is for: ?section= (after the rewrite) or the path itself (/api/workshops). */
 export function sectionOf(url: URL): Section | undefined {
   const name = url.searchParams.get('section') ?? /^\/api\/([a-z]+)\/?$/.exec(url.pathname)?.[1];
   return SECTIONS.find((s) => s === name);
 }
 
-export function sectionApi(section: Section, req: Request, method: Method) {
+export function sectionApi(section: Section, req: Request, method: Method, url: URL) {
+  if (section === 'forms') return formsApi(req, method, url);
   const run = { applications: applicationsApi, applets: appletsApi, workshops: workshopsApi, participants: participantsApi }[section];
   return run(req, method);
 }

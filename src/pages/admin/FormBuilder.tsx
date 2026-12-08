@@ -4,9 +4,13 @@ import { usePageData, useData } from '../../context/DataContext';
 import ClientFields from '../../components/ui/ClientFields';
 import DataState from '../../components/ui/DataState';
 import EmptyState from '../../components/ui/EmptyState';
+import Modal from '../../components/ui/Modal';
 import ModuleTabs from '../../components/ui/ModuleTabs';
+import QuestionEditor from '../../components/ui/QuestionEditor';
+import CustomFormEditor from '../../components/forms/CustomFormEditor';
+import FormResponses from '../../components/forms/FormResponses';
 import { cn } from '../../lib/utils';
-import { BLANK_CLIENT, CHOICE_TYPES, FEEDBACK_COMMENTS_HINT, FEEDBACK_COMMENTS_LABEL, FEEDBACK_FIELDS, FIELD_TYPES, type FieldType, type FormField, type Module } from '../../types';
+import { BLANK_CLIENT, FEEDBACK_COMMENTS_HINT, FEEDBACK_COMMENTS_LABEL, FEEDBACK_FIELDS, type CustomForm, type Module } from '../../types';
 
 const TABS = [
   { key: 'post', label: 'Post-Consultation' },
@@ -15,50 +19,15 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['key'];
 
-/** Add, edit, remove and reorder the questions of one form. */
-function QuestionEditor({ questions, onChange }: { questions: FormField[]; onChange: (next: FormField[]) => void }) {
-  const set = (id: string, patch: Partial<FormField>) => onChange(questions.map((q) => (q.id === id ? { ...q, ...patch } : q)));
-  const add = () => onChange([...questions, { id: crypto.randomUUID().slice(0, 8), label: '', type: 'text', required: false, options: [] }]);
-  const move = (index: number, by: -1 | 1) => {
-    const next = [...questions];
-    [next[index], next[index + by]] = [next[index + by], next[index]];
-    onChange(next);
-  };
-
+/** The underlined tabs inside the card. */
+function TabBar<K extends string>({ tabs, value, onChange }: { tabs: readonly { key: K; label: string }[]; value: K; onChange: (key: K) => void }) {
   return (
-    <div>
-      <div className="space-y-3">
-        {questions.map((question, index) => (
-          <div key={question.id} className="grid items-start gap-2 rounded-md border border-line p-3 sm:grid-cols-[1fr_9rem_auto_auto_auto]" data-question>
-            <input className="input" placeholder="Question" required value={question.label} onChange={(e) => set(question.id, { label: e.target.value })} />
-            <select className="input" value={question.type} onChange={(e) => set(question.id, { type: e.target.value as FieldType })}>
-              {FIELD_TYPES.map((type) => (
-                <option key={type}>{type}</option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5 py-2">
-              <input type="checkbox" checked={question.required} onChange={(e) => set(question.id, { required: e.target.checked })} />
-              Required
-            </label>
-            <div className="flex gap-1">
-              <button type="button" aria-label="Move up" title="Move up" className="btn px-2" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-              <button type="button" aria-label="Move down" title="Move down" className="btn px-2" disabled={index === questions.length - 1} onClick={() => move(index, 1)}>↓</button>
-            </div>
-            <button type="button" className="btn btn-danger" onClick={() => onChange(questions.filter((q) => q.id !== question.id))}>Delete</button>
-            {CHOICE_TYPES.includes(question.type) && (
-              <textarea
-                className="input sm:col-span-5"
-                rows={Math.min(8, Math.max(2, question.options.length + 1))}
-                placeholder="One option per line"
-                value={question.options.join('\n')}
-                onChange={(e) => set(question.id, { options: e.target.value.split('\n') })}
-              />
-            )}
-          </div>
-        ))}
-        {questions.length === 0 && <p className="text-ink-3">No questions yet.</p>}
-      </div>
-      <button type="button" className="btn mt-3" onClick={add}>+ Add question</button>
+    <div className="flex gap-1 overflow-x-auto border-b border-line">
+      {tabs.map(({ key, label }) => (
+        <button type="button" key={key} onClick={() => onChange(key)} className={cn('-mb-px border-b-2 px-3 py-2 font-medium', value === key ? 'border-primary text-primary' : 'border-transparent text-ink-2 hover:text-ink')}>
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -95,13 +64,97 @@ function FormEditor({ module, form }: { module: Module; form: 'booking' | 'post'
   );
 }
 
-export default function FormBuilder() {
-  const { modules } = useData();
-  const navigate = useNavigate();
-  const page = usePageData();
-  const [moduleId, setModuleId] = useState('');
+/** "+ New form": names a blank custom form, which then opens in the builder. */
+function NewFormModal({ onClose, onCreated }: { onClose: () => void; onCreated: (form: CustomForm) => void }) {
+  const { mutate } = useData();
+  const [draft, setDraft] = useState({ name: '', description: '' });
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    const form = await mutate<CustomForm>('/api/forms', 'POST', draft, 'Form created');
+    if (form) onCreated(form);
+  };
+  return (
+    <Modal title="New form" onClose={onClose}>
+      <form onSubmit={create} className="space-y-4">
+        <p className="text-ink-2">A blank form with its own link. Nothing is pre-filled: you add every question yourself.</p>
+        <div>
+          <label className="label">Form name</label>
+          <input className="input" autoFocus required placeholder="e.g. Applet Response Form" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        </div>
+        <div>
+          <label className="label">Description (optional)</label>
+          <textarea className="input" rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary">Create form</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** One module's three forms, and Delete module (only while nothing was booked on it; the server checks). */
+function ModuleForms({ module }: { module: Module }) {
+  const { mutate } = useData();
   const [tab, setTab] = useState<Tab>('post');
-  const module = modules.find((m) => m.id === moduleId) ?? modules[0];
+  const remove = () =>
+    window.confirm(`Delete the module "${module.name}"? Its booking page, forms and slot settings are removed. A module that has bookings cannot be deleted (switch it off in Settings > Modules instead). This cannot be undone.`) &&
+    mutate('/api/modules', 'DELETE', { id: module.id }, 'Module deleted');
+
+  return (
+    <div className="card space-y-4">
+      <TabBar tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'feedback' ? (
+        <div className="space-y-3">
+          <p className="text-ink-2">Emailed to the client after the session (page /feedback/…, no login). The ratings are 1 to 5 stars and required, then an optional text box. They are fixed because they fill fixed columns of the Excel file, so they cannot be edited.</p>
+          <ul className="space-y-2">
+            {FEEDBACK_FIELDS.map(({ key, label }) => (
+              <li key={key} className="flex items-center justify-between rounded-md border border-line px-3 py-2">
+                {label}
+                <span className="text-gold">★★★★★</span>
+              </li>
+            ))}
+            <li className="flex items-center justify-between gap-4 rounded-md border border-line px-3 py-2">
+              {FEEDBACK_COMMENTS_LABEL}
+              <span className="text-right text-ink-3">Text box, optional: “{FEEDBACK_COMMENTS_HINT}”</span>
+            </li>
+          </ul>
+        </div>
+      ) : (
+        <FormEditor key={`${module.id}-${tab}`} module={module} form={tab} />
+      )}
+      <div className="flex justify-end border-t border-line pt-4">
+        <button type="button" className="btn btn-danger" onClick={remove}>Delete module</button>
+      </div>
+    </div>
+  );
+}
+
+const FORM_TABS = [
+  { key: 'questions', label: 'Questions' },
+  { key: 'responses', label: 'Responses' },
+] as const;
+
+/** A custom form: its questions, and the answers it has had. */
+function CustomFormView({ form, onDeleted }: { form: CustomForm; onDeleted: () => void }) {
+  const [tab, setTab] = useState<'questions' | 'responses'>('questions');
+  return (
+    <div className="card space-y-4">
+      <TabBar tabs={FORM_TABS.map((t) => (t.key === 'responses' ? { ...t, label: `Responses (${form.responseCount})` } : t))} value={tab} onChange={setTab} />
+      {tab === 'questions' ? <CustomFormEditor key={`${form.id}-${form.updatedAt}`} form={form} onDeleted={onDeleted} /> : <FormResponses form={form} />}
+    </div>
+  );
+}
+
+export default function FormBuilder() {
+  const { modules, forms } = useData();
+  const navigate = useNavigate();
+  const page = usePageData('forms');
+  const [selected, setSelected] = useState<{ kind: 'module' | 'form'; id: string }>({ kind: 'module', id: '' });
+  const [creating, setCreating] = useState(false);
+  const form = selected.kind === 'form' ? forms.find((f) => f.id === selected.id) : undefined;
+  const module = form ? undefined : (modules.find((m) => m.id === selected.id) ?? modules[0]);
 
   if (page.loading || page.error) return <DataState {...page}>{null}</DataState>;
 
@@ -110,49 +163,35 @@ export default function FormBuilder() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Form builder</h1>
-          <p className="page-sub">The questions each module asks. New modules are added in Settings.</p>
+          <p className="page-sub">The questions each module asks, and blank forms of your own. New modules are added in Settings.</p>
         </div>
+        <button className="btn btn-primary" onClick={() => setCreating(true)}>+ New form</button>
       </div>
 
-      {!module ? (
-        <div className="card">
-          <EmptyState icon="calendar" message="No modules yet" hint="Each module has its own booking page and questions." action={{ label: 'Add a module in Settings', onClick: () => navigate('/admin/settings') }} />
-        </div>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Modules</p>
+      <ModuleTabs modules={modules} selectedId={module?.id ?? ''} onSelect={(id) => setSelected({ kind: 'module', id })} />
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Custom forms</p>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {forms.map((f) => (
+          <button key={f.id} onClick={() => setSelected({ kind: 'form', id: f.id })} className={cn('btn gap-2', f.id === form?.id && 'border-primary bg-primary-light text-primary-dark')}>
+            <span className={cn('h-2 w-2 rounded-full', f.isActive ? 'bg-accent' : 'bg-ink-3')} />
+            {f.name}
+          </button>
+        ))}
+        <button className="btn border-dashed text-ink-2" onClick={() => setCreating(true)}>+ New form</button>
+      </div>
+
+      {form ? (
+        <CustomFormView form={form} onDeleted={() => setSelected({ kind: 'module', id: '' })} />
+      ) : module ? (
+        <ModuleForms key={module.id} module={module} />
       ) : (
-        <>
-          <ModuleTabs modules={modules} selectedId={module.id} onSelect={setModuleId} />
-
-          <div className="card space-y-4">
-            <div className="flex gap-1 overflow-x-auto border-b border-line">
-              {TABS.map(({ key, label }) => (
-                <button key={key} onClick={() => setTab(key)} className={cn('-mb-px border-b-2 px-3 py-2 font-medium', tab === key ? 'border-primary text-primary' : 'border-transparent text-ink-2 hover:text-ink')}>
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {tab === 'feedback' ? (
-              <div className="space-y-3">
-                <p className="text-ink-2">Emailed to the client after the session (page /feedback/…, no login). The ratings are 1 to 5 stars and required, then an optional text box. They are fixed because they fill fixed columns of the Excel file, so they cannot be edited.</p>
-                <ul className="space-y-2">
-                  {FEEDBACK_FIELDS.map(({ key, label }) => (
-                    <li key={key} className="flex items-center justify-between rounded-md border border-line px-3 py-2">
-                      {label}
-                      <span className="text-gold">★★★★★</span>
-                    </li>
-                  ))}
-                  <li className="flex items-center justify-between gap-4 rounded-md border border-line px-3 py-2">
-                    {FEEDBACK_COMMENTS_LABEL}
-                    <span className="text-right text-ink-3">Text box, optional: “{FEEDBACK_COMMENTS_HINT}”</span>
-                  </li>
-                </ul>
-              </div>
-            ) : (
-              <FormEditor key={`${module.id}-${tab}`} module={module} form={tab} />
-            )}
-          </div>
-        </>
+        <div className="card">
+          <EmptyState icon="calendar" message="No modules yet" hint="Each module has its own booking page and questions. Or make a blank form with + New form." action={{ label: 'Add a module in Settings', onClick: () => navigate('/admin/settings') }} />
+        </div>
       )}
+
+      {creating && <NewFormModal onClose={() => setCreating(false)} onCreated={(f) => { setCreating(false); setSelected({ kind: 'form', id: f.id }); }} />}
     </div>
   );
 }
