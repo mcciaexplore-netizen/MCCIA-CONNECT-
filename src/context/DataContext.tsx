@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { api, ApiError, errorMessage, setStudioZone } from '../lib/utils';
-import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type Client, type CompanyRow, type Coordinator, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
+import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type Client, type CompanyRow, type Coordinator, type CustomForm, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
 
 /** Loaded for everyone as soon as they sign in. */
 interface Base {
@@ -23,9 +23,10 @@ interface Records {
   applets: Applet[]; // admin only: deployed applets, entered by hand
   workshops: Workshop[]; // admin only: the workshop batches (W… Workshop, E… Mini Session)
   participants: Participant[]; // admin only: everyone registered for a workshop
+  forms: CustomForm[]; // admin only: the forms built from scratch in the Form builder
 }
 
-const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants' };
+const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants', forms: '/api/forms' };
 export type Slice = keyof Records;
 
 const EMPTY_BASE: Base = { modules: [], coordinators: [], settings: DEFAULT_SETTINGS };
@@ -44,6 +45,7 @@ const AFTER: Record<string, { slices: Slice[]; base?: boolean }> = {
   '/api/applets': { slices: ['applets'] },
   '/api/workshops': { slices: ['workshops', 'participants'] },
   '/api/participants': { slices: ['participants'] },
+  '/api/forms': { slices: ['forms'] },
   '/api/excel': { slices: ['applets', 'workshops', 'participants'] }, // an Applets or Workshops import
 };
 
@@ -114,9 +116,9 @@ interface DataContextValue extends Base, Records {
   mutate: <T = unknown>(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown, success?: string) => Promise<T | null>;
   /**
    * Downloads an Excel file, generated fresh: every module's tab, just the given tickets, the audit log, the empty import file of a module (`template` = its id),
-   * or the Applets / Workshops list (`section`; with `blank`, its empty import file).
+   * the Applets / Workshops list (`section`; with `blank`, its empty import file), or a custom form's responses (`form` = its id).
    */
-  exportExcel: (options?: { ids?: string[]; audit?: boolean; template?: string; section?: 'applets' | 'workshops' | 'participants'; blank?: boolean }) => Promise<void>;
+  exportExcel: (options?: { ids?: string[]; audit?: boolean; template?: string; section?: 'applets' | 'workshops' | 'participants'; blank?: boolean; form?: string }) => Promise<void>;
   // used by usePageData
   want: (slices: Slice[]) => void;
   ready: Slice[];
@@ -310,6 +312,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     else if (path === '/api/slots' && method === 'PUT' && 'moduleId' in row) setRecords((now) => (now.slotConfigs ? { ...now, slotConfigs: upsert(now.slotConfigs, row as unknown as SlotConfig) } : now));
     else if (path === '/api/coordinators' && (method === 'PATCH' || method === 'POST' || method === 'PUT') && 'email' in row) setBase((now) => ({ ...now, coordinators: upsert(now.coordinators, row as unknown as Coordinator).sort(byName) }));
     else if (path === '/api/modules' && (method === 'PATCH' || method === 'POST') && 'slug' in row) setBase((now) => ({ ...now, modules: upsert(now.modules, row as unknown as Module).sort(byName) }));
+    else if (path === '/api/modules' && method === 'DELETE' && 'slug' in row) setBase((now) => ({ ...now, modules: now.modules.filter((m) => m.id !== row.id) }));
+    else if (path === '/api/forms' && 'slug' in row)
+      setRecords((now) => (now.forms ? { ...now, forms: method === 'DELETE' ? now.forms.filter((f) => f.id !== row.id) : upsert(now.forms, row as unknown as CustomForm).sort(byName) } : now));
     else if (path === '/api/settings' && method === 'PUT' && 'brand' in row) {
       setStudioZone((row as unknown as AppSettings).timezone.tz);
       setBase((now) => ({ ...now, settings: { ...DEFAULT_SETTINGS, ...(row as unknown as AppSettings) } }));
@@ -339,15 +344,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const brandName = base.settings.brand.name;
   const exportExcel: DataContextValue['exportExcel'] = useCallback(
-    async ({ ids, audit, template, section, blank } = {}) => {
+    async ({ ids, audit, template, section, blank, form } = {}) => {
       try {
         const sectionName = section && section[0].toUpperCase() + section.slice(1);
-        const query = section ? `${blank ? 'template' : 'download'}?section=${section}` : template ? `template?module=${template}` : audit ? 'download?audit=1' : `download?modules=all${ids ? `&ids=${ids.join(',')}` : ''}`;
+        const query = form ? `download?form=${form}` : section ? `${blank ? 'template' : 'download'}?section=${section}` : template ? `template?module=${template}` : audit ? 'download?audit=1' : `download?modules=all${ids ? `&ids=${ids.join(',')}` : ''}`;
         const file = await api<Blob>(`/api/excel/${query}`, { blob: true });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(file);
         const brand = brandName.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'Studio';
-        const kind = section ? `${blank ? 'Import-' : ''}${sectionName}` : template ? `Import-${base.modules.find((m) => m.id === template)?.slug ?? 'tickets'}` : audit ? 'Audit-Logs' : 'Bookings';
+        const formName = form && (records.forms ?? NONE).find((f) => f.id === form)?.name.replace(/[^\p{L}\p{N}]+/gu, '-');
+        const kind = form ? formName || 'Form' : section ? `${blank ? 'Import-' : ''}${sectionName}` : template ? `Import-${base.modules.find((m) => m.id === template)?.slug ?? 'tickets'}` : audit ? 'Audit-Logs' : 'Bookings';
         link.download = `${brand}-${kind}-${format(new Date(), 'yyyy-MM-dd')}.xlsx`;
         link.click();
         URL.revokeObjectURL(link.href);
@@ -356,7 +362,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (!sessionEnded(e)) toast.error(errorMessage(e));
       }
     },
-    [sessionEnded, brandName, base.modules],
+    [sessionEnded, brandName, base.modules, records.forms],
   );
 
   // ---------- lookups ----------
@@ -391,6 +397,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       applets: records.applets ?? NONE,
       workshops: records.workshops ?? NONE,
       participants: records.participants ?? NONE,
+      forms: records.forms ?? NONE,
       authLoading,
       user,
       role,

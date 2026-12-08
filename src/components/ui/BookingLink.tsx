@@ -1,9 +1,9 @@
 import toast from 'react-hot-toast';
 import type { Module } from '../../types';
 
-/** A module's public booking page address, with Copy (to paste into an email or message) and Open (to preview it). */
-export default function BookingLink({ module }: { module: Pick<Module, 'slug' | 'isActive'> }) {
-  const link = `${window.location.origin}/book/${module.slug}`;
+/** A module's public booking page address (or a custom form's, `path` = 'form'), with Copy (to paste into an email or message) and Open (to preview it). */
+export default function BookingLink({ module, path = 'book' }: { module: Pick<Module, 'slug' | 'isActive'>; path?: 'book' | 'form' }) {
+  const link = `${window.location.origin}/${path}/${module.slug}`;
   const copy = () =>
     navigator.clipboard.writeText(link).then(
       () => toast.success('Link copied'),

@@ -327,3 +327,23 @@ export const workshopParticipants = pgTable('workshop_participants', {
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
+
+/** A form built from scratch in the Form builder (no client details, no ratings: only its own questions), filled in on its public page /form/:slug. */
+export const customForms = pgTable('custom_forms', {
+  id: id(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description'),
+  questions: jsonb('questions').$type<FormField[]>().notNull().default([]),
+  isActive: boolean('is_active').notNull().default(true), // the public page takes answers only while live
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+/** One submission of a custom form: question id -> answer. Goes when its form is deleted. */
+export const formResponses = pgTable('form_responses', {
+  id: id(),
+  formId: uuid('form_id').notNull().references(() => customForms.id),
+  answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
+  createdAt: createdAt(),
+});

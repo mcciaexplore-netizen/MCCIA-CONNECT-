@@ -1,24 +1,10 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { audit, cached, db, handler, HttpError, isUniqueViolation, loadBookingQuestions, loadPostQuestions, loadSettings, needString, optString, readBody, requireUser } from './_lib.js';
-import { formQuestions, modules } from './_schema.js';
+import { audit, cached, cleanQuestions, db, handler, HttpError, isUniqueViolation, loadBookingQuestions, loadPostQuestions, loadSettings, needString, optString, readBody, requireUser, slugify, UUID } from './_lib.js';
+import { bookings, formQuestions, modules, slotConfig } from './_schema.js';
 import { sectionApi, sectionOf } from './_sections.js';
-import { BOOKING_FORM, CHOICE_TYPES, defaultPostQuestions, FIELD_TYPES, POST_CONSULTATION_FORM, type DisabledModule, type FieldType, type FormField } from '../src/types/index.js';
+import { BOOKING_FORM, defaultPostQuestions, POST_CONSULTATION_FORM, type DisabledModule, type FormField } from '../src/types/index.js';
 
-const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 const color = (value: unknown) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#0157b3');
-
-function cleanQuestions(raw: unknown): FormField[] {
-  if (!Array.isArray(raw)) throw new HttpError(400, 'Questions must be a list');
-  return raw.map((item) => {
-    const f = (item ?? {}) as Record<string, unknown>;
-    if (!FIELD_TYPES.includes(f.type as FieldType)) throw new HttpError(400, 'Invalid question type');
-    const options = Array.isArray(f.options) ? f.options.map((o) => String(o).trim()).filter(Boolean) : [];
-    if (CHOICE_TYPES.includes(f.type as FieldType) && !options.length) throw new HttpError(400, `"${optString(f.label)}" needs at least one option`);
-    // A checkbox answer is saved as "A, B", so an option may not contain a comma.
-    if (f.type === 'checkbox' && options.some((o) => o.includes(','))) throw new HttpError(400, `"${optString(f.label)}": checkbox options cannot contain commas`);
-    return { id: needString(f.id, 'Question id'), label: needString(f.label, 'Question'), type: f.type as FieldType, required: Boolean(f.required), options };
-  });
-}
 
 /** Creates or replaces a module's questions for one form (form_questions has one row per module and form type). */
 async function saveQuestions(moduleId: string, formType: string, questions: FormField[]) {
@@ -32,7 +18,7 @@ export default handler({
   // ?slug=... (one booking page) and ?public=1 (the live ones, for the landing page) are public; without either, staff get every module.
   GET: async (req, url) => {
     const section = sectionOf(url);
-    if (section) return sectionApi(section, req, 'GET');
+    if (section) return sectionApi(section, req, 'GET', url);
     if (url.searchParams.has('public')) {
       const live = await db
         .select({ id: modules.id, slug: modules.slug, name: modules.name, description: modules.description, color: modules.color })
@@ -60,7 +46,7 @@ export default handler({
 
   POST: async (req, url) => {
     const section = sectionOf(url);
-    if (section) return sectionApi(section, req, 'POST');
+    if (section) return sectionApi(section, req, 'POST', url);
     const user = await requireUser(req, 'super_admin');
     const body = await readBody(req);
     const name = needString(body.name, 'Name');
@@ -81,7 +67,7 @@ export default handler({
   // Saves whichever of the module's details (name, description, colour, live) and forms (booking questions, post-consultation questions) are sent.
   PATCH: async (req, url) => {
     const section = sectionOf(url);
-    if (section) return sectionApi(section, req, 'PATCH');
+    if (section) return sectionApi(section, req, 'PATCH', url);
     const user = await requireUser(req, 'super_admin');
     const body = await readBody(req);
     const id = needString(body.id, 'Module');
@@ -115,12 +101,23 @@ export default handler({
   PUT: async (req, url) => {
     const section = sectionOf(url);
     if (!section) throw new HttpError(405, 'Method not allowed');
-    return sectionApi(section, req, 'PUT');
+    return sectionApi(section, req, 'PUT', url);
   },
 
+  // A module goes only while nothing was booked on it (its bookings and tickets would lose their module); its forms and slot settings go with it.
   DELETE: async (req, url) => {
     const section = sectionOf(url);
-    if (!section) throw new HttpError(405, 'Method not allowed');
-    return sectionApi(section, req, 'DELETE');
+    if (section) return sectionApi(section, req, 'DELETE', url);
+    const user = await requireUser(req, 'super_admin');
+    const id = needString((await readBody(req)).id, 'Module');
+    const [module] = UUID.test(id) ? await db.select().from(modules).where(eq(modules.id, id)) : [];
+    if (!module) throw new HttpError(404, 'Module not found');
+    const [booked] = await db.select({ id: bookings.id }).from(bookings).where(eq(bookings.moduleId, id)).limit(1);
+    if (booked) throw new HttpError(409, `${module.name} has bookings, so it cannot be deleted. Switch its booking page off in Settings > Modules instead.`);
+    await db.delete(formQuestions).where(eq(formQuestions.moduleId, id));
+    await db.delete(slotConfig).where(eq(slotConfig.moduleId, id));
+    await db.delete(modules).where(eq(modules.id, id));
+    await audit(user, 'module.deleted', 'module', id, { name: module.name, slug: module.slug });
+    return module;
   },
 });

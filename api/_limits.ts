@@ -4,11 +4,12 @@ import { loginAttempts } from './_schema.js';
 
 /**
  * Per-IP limits, counted in login_attempts (one row per action + IP, a fixed window from the first attempt).
- * login: failed sign-ins; booking: bookings made on the public pages (signed-in staff are not limited).
+ * login: failed sign-ins; booking: bookings made on the public pages (signed-in staff are not limited); form: answers sent to custom forms.
  */
 export const LIMITS = {
   login: { max: 5, minutes: 15, message: 'Too many attempts. Please try again in {m} minutes.' },
   booking: { max: 3, minutes: 60, message: 'Too many bookings from this network. Please try again in {m} minutes.' },
+  form: { max: 10, minutes: 60, message: 'Too many forms sent from this network. Please try again in {m} minutes.' },
 } as const;
 export type LimitedAction = keyof typeof LIMITS;
 

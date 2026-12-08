@@ -3,7 +3,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../src/lib/db.js';
 import { passwordStamp, verifyToken, readCookie, SESSION_COOKIE } from './_auth.js';
 import { appSettings, auditLogs, coordinators, formQuestions, modules, users } from './_schema.js';
-import { BOOKING_FORM, defaultPostQuestions, DEFAULT_SETTINGS, EMAIL_PATTERN, MIN_PASSWORD_LENGTH, POST_CONSULTATION_FORM, ROLES, type AppSettings, type FormField, type Role } from '../src/types/index.js';
+import { BOOKING_FORM, CHOICE_TYPES, defaultPostQuestions, DEFAULT_SETTINGS, EMAIL_PATTERN, MIN_PASSWORD_LENGTH, POST_CONSULTATION_FORM, FIELD_TYPES, ROLES, type AppSettings, type FieldType, type FormField, type Role } from '../src/types/index.js';
 
 export { db };
 
@@ -206,4 +206,21 @@ export async function loadPostQuestions() {
   const [byModule, all] = await Promise.all([loadQuestions(POST_CONSULTATION_FORM), db.select({ id: modules.id, slug: modules.slug }).from(modules)]);
   const slugOf = new Map(all.map((m) => [m.id, m.slug]));
   return (moduleId: string) => byModule.get(moduleId) ?? defaultPostQuestions(slugOf.get(moduleId));
+}
+
+/** A name as a link part: "Skill Training!" -> "skill-training". */
+export const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** A form's questions as the Form builder sends them, checked (throws a 400 naming the problem). */
+export function cleanQuestions(raw: unknown): FormField[] {
+  if (!Array.isArray(raw)) throw new HttpError(400, 'Questions must be a list');
+  return raw.map((item) => {
+    const f = (item ?? {}) as Record<string, unknown>;
+    if (!FIELD_TYPES.includes(f.type as FieldType)) throw new HttpError(400, 'Invalid question type');
+    const options = Array.isArray(f.options) ? f.options.map((o) => String(o).trim()).filter(Boolean) : [];
+    if (CHOICE_TYPES.includes(f.type as FieldType) && !options.length) throw new HttpError(400, `"${optString(f.label)}" needs at least one option`);
+    // A checkbox answer is saved as "A, B", so an option may not contain a comma.
+    if (f.type === 'checkbox' && options.some((o) => o.includes(','))) throw new HttpError(400, `"${optString(f.label)}": checkbox options cannot contain commas`);
+    return { id: needString(f.id, 'Question id'), label: needString(f.label, 'Question'), type: f.type as FieldType, required: Boolean(f.required), options };
+  });
 }
