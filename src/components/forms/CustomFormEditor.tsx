@@ -4,18 +4,14 @@ import BookingLink from '../ui/BookingLink';
 import QuestionEditor from '../ui/QuestionEditor';
 import type { CustomForm } from '../../types';
 
-/** A custom form's name, description, live switch and questions, with Save and Delete. Nothing is asked but these questions. */
-export default function CustomFormEditor({ form, onDeleted }: { form: CustomForm; onDeleted: () => void }) {
+/** A custom form's name, description, live switch and questions, with Save. Nothing is asked but these questions. */
+export default function CustomFormEditor({ form }: { form: CustomForm }) {
   const { mutate } = useData();
   const [draft, setDraft] = useState({ name: form.name, description: form.description ?? '', isActive: form.isActive, questions: form.questions });
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     mutate('/api/forms', 'PATCH', { id: form.id, ...draft }, 'Form saved');
-  };
-  const remove = async () => {
-    const answers = form.responseCount ? ` Its ${form.responseCount} response${form.responseCount === 1 ? '' : 's'} are deleted too.` : '';
-    if (window.confirm(`Delete the form "${form.name}"?${answers} Its link stops working. This cannot be undone.`) && (await mutate('/api/forms', 'DELETE', { id: form.id }, 'Form deleted'))) onDeleted();
   };
 
   return (
@@ -39,10 +35,7 @@ export default function CustomFormEditor({ form, onDeleted }: { form: CustomForm
       </div>
       <p className="text-ink-2">A blank form: only the questions below are asked, no client details or ratings. Answers appear under Responses.</p>
       <QuestionEditor questions={draft.questions} onChange={(questions) => setDraft({ ...draft, questions })} />
-      <div className="flex flex-wrap justify-between gap-2">
-        <button className="btn btn-primary">Save form</button>
-        <button type="button" className="btn btn-danger" onClick={remove}>Delete form</button>
-      </div>
+      <button className="btn btn-primary">Save form</button>
     </form>
   );
 }
