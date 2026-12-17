@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { usePageData, useData } from '../../context/DataContext';
-import CoordinatorConflict from '../../components/booking/CoordinatorConflict';
 import DetailsStep from '../../components/booking/DetailsStep';
 import DataState from '../../components/ui/DataState';
 import EmptyState from '../../components/ui/EmptyState';
@@ -9,15 +8,14 @@ import ReviewStep from '../../components/booking/ReviewStep';
 import StepIndicator from '../../components/booking/StepIndicator';
 import SlotPicker from '../../components/ui/SlotPicker';
 import { api, toClientInput } from '../../lib/utils';
-import { BLANK_CLIENT, EMAIL_PATTERN, type BookingConflict, type BookingMode, type BookingResult, type Client } from '../../types';
+import { BLANK_CLIENT, EMAIL_PATTERN, normalizePhone, type BookingMode, type BookingResult, type CallContact, type Client, type Coordinator } from '../../types';
 
 const STEPS = ['Client', 'Module', 'Details', 'Slot', 'Coordinator', 'Confirm'];
 const MAX_MATCHES = 6;
 
 /**
  * Book a session on behalf of a client: client → module → details → slot → coordinator → confirm. Same endpoint as the public page.
- * A coordinator uses it too: the booking is theirs, so they skip the coordinator step, and the server only lets them book clients
- * who are theirs or not yet anyone's, at a time they are free.
+ * A coordinator uses it too: they are suggested themselves when they are free at that time, and can give the session to any colleague who is.
  */
 export default function CreateBooking() {
   const { clients, coordinators, coordinator: self, role, modules, settings, mutate } = useData();
@@ -25,12 +23,17 @@ export default function CreateBooking() {
   const page = usePageData('clients');
   const navigate = useNavigate();
   // "+ Add Ticket" on a client's profile arrives here with that client already chosen.
-  const preselected = (useLocation().state as { clientId?: string } | null)?.clientId ?? '';
+  // "Book" on the Calling page arrives with that person: their own client record when there is one, otherwise a new client filled in with what is known.
+  const state = useLocation().state as { clientId?: string; contact?: CallContact } | null;
+  const contact = state?.contact;
+  const preselected = state?.clientId ?? '';
 
-  const [step, setStep] = useState(preselected ? 2 : 1);
+  const [step, setStep] = useState(preselected || contact ? 2 : 1);
   const [search, setSearch] = useState('');
   const [existingId, setExistingId] = useState(preselected); // '' = a new client, typed in step 3
-  const [fresh, setFresh] = useState(BLANK_CLIENT);
+  const [fresh, setFresh] = useState(() =>
+    contact ? { ...BLANK_CLIENT, companyName: contact.companyName ?? '', personName: contact.personName, phone: contact.phone, email: contact.email ?? '', jobTitle: contact.jobTitle ?? '', acquisitionFrom: 'Cold Call' } : BLANK_CLIENT,
+  );
   const [moduleId, setModuleId] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<BookingMode>('online');
@@ -38,43 +41,43 @@ export default function CreateBooking() {
   const [slotsKey, setSlotsKey] = useState(0); // changing it reloads the slots
   const [picked, setPicked] = useState<string | null>(null); // null = not touched yet, so the suggestion applies
   const [submitting, setSubmitting] = useState(false);
-  const [freeIds, setFreeIds] = useState<string[] | null>(null); // who is free at the chosen slot; null = not known yet
+  const [free, setFree] = useState<Pick<Coordinator, 'id' | 'name' | 'color'>[] | null>(null); // who is free at the chosen slot; null = not known yet
   const [checking, setChecking] = useState(false);
+
+  // Once the clients are here: is the person from the Calling page one of them? By email, or by name and phone when the list has no email for them.
+  useEffect(() => {
+    if (!contact || page.loading) return;
+    const found = clients.find((c) => (contact.email ? c.email.toLowerCase() === contact.email.toLowerCase() : normalizePhone(c.phone) === normalizePhone(contact.phone) && c.personName.trim().toLowerCase() === contact.personName.trim().toLowerCase()));
+    if (found) setExistingId(found.id);
+  }, [page.loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const existing = clients.find((c) => c.id === existingId);
   const client = existing ? toClientInput(existing) : fresh;
   const module = modules.find((m) => m.id === moduleId);
   const active = coordinators.filter((c) => c.isActive);
-  // The client's own coordinator is suggested; a booking still needs one chosen. A coordinator books themselves, unless they picked someone else because they were busy.
-  const coordinatorId = isCoordinator ? (picked ?? self?.id ?? '') : (picked ?? active.find((c) => c.id === existing?.assignedCoordinatorId)?.id ?? '');
+  // The client's own coordinator is suggested; a booking still needs one chosen. A coordinator is suggested themselves, when free.
+  const coordinatorId = isCoordinator ? (picked ?? free?.find((c) => c.id === self?.id)?.id ?? '') : (picked ?? active.find((c) => c.id === existing?.assignedCoordinatorId)?.id ?? '');
 
-  // The moment a slot (and module) is chosen, find out who is actually free then: admins see it as graying out busy consultants,
-  // a coordinator booking themselves sees it as a conflict notice with a free alternative to pick instead.
+  const isFree = (id: string) => free === null || free.some((c) => c.id === id);
+  const people = isCoordinator ? (free ?? []) : active; // a coordinator is only told who is free; admins see everyone, the busy ones grayed out
+  const selfBusy = isCoordinator && !!self && !isFree(self.id);
+
+  // The moment a slot (and module) is chosen, find out who is actually free then.
   useEffect(() => {
     if (!startsAt || !moduleId) {
-      setFreeIds(null);
+      setFree(null);
       return;
     }
     let cancelled = false;
     setChecking(true);
-    api<{ freeIds: string[] }>(`/api/bookings?freeAt=${encodeURIComponent(startsAt)}&moduleId=${moduleId}`)
-      .then((r) => !cancelled && setFreeIds(r.freeIds))
-      .catch(() => !cancelled && setFreeIds(null))
+    api<{ free: NonNullable<typeof free> }>(`/api/bookings?freeAt=${encodeURIComponent(startsAt)}&moduleId=${moduleId}`)
+      .then((r) => !cancelled && setFree(r.free))
+      .catch(() => !cancelled && setFree(null))
       .finally(() => !cancelled && setChecking(false));
     return () => {
       cancelled = true;
     };
   }, [startsAt, moduleId]);
-
-  const selfBusy = isCoordinator && !!self && freeIds !== null && !freeIds.includes(self.id);
-  const conflict: BookingConflict | null =
-    selfBusy && self
-      ? {
-          coordinatorConflict: true,
-          assignedCoordinator: { id: self.id, name: self.name },
-          availableCoordinators: active.filter((c) => c.id !== self.id && freeIds!.includes(c.id)).map((c) => ({ id: c.id, name: c.name, color: c.color })),
-        }
-      : null;
 
   const query = search.trim().toLowerCase();
   const matches = query ? clients.filter((c) => [c.email, c.personName, c.companyName].join(' ').toLowerCase().includes(query)).slice(0, MAX_MATCHES) : [];
@@ -89,7 +92,7 @@ export default function CreateBooking() {
       setModuleId(id);
       setAnswers({});
       setStartsAt('');
-      setFreeIds(null);
+      setFree(null);
       setPicked(null);
     }
     setStep(3);
@@ -97,16 +100,17 @@ export default function CreateBooking() {
   const chooseSlot = (iso: string) => {
     setStartsAt(iso);
     setPicked(null); // a new slot may free up someone else, or take the one already picked
-    setFreeIds(null);
+    setFree(null);
   };
 
   const confirm = async () => {
     setSubmitting(true);
-    const result = await mutate<BookingResult>('/api/bookings', 'POST', { moduleId, startsAt, mode, coordinatorId, client, answers }, 'Booking created');
-    if (result) return navigate(`${isCoordinator ? '/coordinator' : '/admin'}/tickets/${result.ticketId}`);
+    const result = await mutate<BookingResult>('/api/bookings', 'POST', { moduleId, startsAt, mode, coordinatorId, client, answers, callContactId: contact?.id }, 'Booking created');
+    // A session given to a colleague is their ticket, so a coordinator goes back to their own list instead.
+    if (result) return navigate(isCoordinator && coordinatorId !== self?.id ? `/coordinator/${contact ? 'calling' : 'tickets'}` : `${isCoordinator ? '/coordinator' : '/admin'}/tickets/${result.ticketId}`);
     // The time may have just been taken, so show a fresh list.
     setStartsAt('');
-    setFreeIds(null);
+    setFree(null);
     setPicked(null);
     setSlotsKey((key) => key + 1);
     setStep(4);
@@ -122,12 +126,12 @@ export default function CreateBooking() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Create booking</h1>
-          <p className="page-sub">{client.personName ? `Booking a session for ${client.personName}${client.companyName ? ` (${client.companyName})` : ''}.` : 'Book a session for a client.'} They receive the same confirmation email.{isCoordinator && ' It goes on your own calendar.'}</p>
+          <p className="page-sub">{client.personName ? `Booking a session for ${client.personName}${client.companyName ? ` (${client.companyName})` : ''}.` : 'Book a session for a client.'} They receive the same confirmation email.{isCoordinator && ' Take it yourself, or give it to a colleague who is free.'}</p>
         </div>
       </div>
 
       <div className="card p-6">
-        <StepIndicator step={isCoordinator && step === 6 ? 5 : step} steps={isCoordinator ? STEPS.filter((label) => label !== 'Coordinator') : STEPS} />
+        <StepIndicator step={step} steps={STEPS} />
 
         {step === 1 && (
           <div className="space-y-4">
@@ -179,33 +183,12 @@ export default function CreateBooking() {
         {step === 4 && module && (
           <div className="space-y-6">
             <SlotPicker key={`${module.slug}-${slotsKey}`} slug={module.slug} venue={settings.venue.address} mode={mode} onModeChange={setMode} startsAt={startsAt} onSelect={chooseSlot} />
-            {isCoordinator && startsAt && (
-              checking ? (
-                <p className="text-sm text-ink-2">Checking your availability…</p>
-              ) : conflict ? (
-                <CoordinatorConflict
-                  key={conflict.availableCoordinators.map((c) => c.id).join()}
-                  conflict={conflict}
-                  busy={false}
-                  onBook={(id) => {
-                    setPicked(id);
-                    setStep(6);
-                  }}
-                  onOtherTime={() => {
-                    setStartsAt('');
-                    setFreeIds(null);
-                  }}
-                />
-              ) : (
-                freeIds !== null && <p className="rounded-md bg-page px-3 py-2 text-sm text-ink-2">You are free at this time — this session will be on your own calendar.</p>
-              )
-            )}
             <div className="flex gap-3">
               {back(3)}
               <button
                 className="btn btn-primary h-11 flex-1"
-                disabled={!startsAt || checking || freeIds === null || (isCoordinator && selfBusy)}
-                onClick={() => setStep(isCoordinator ? 6 : 5)}
+                disabled={!startsAt || checking || free === null}
+                onClick={() => setStep(5)}
               >
                 Next
               </button>
@@ -219,23 +202,23 @@ export default function CreateBooking() {
               <label className="label">Coordinator *</label>
               <select className="input" value={coordinatorId} onChange={(e) => setPicked(e.target.value)}>
                 <option value="">Select a coordinator…</option>
-                {active.map((c) => {
-                  const busy = freeIds !== null && !freeIds.includes(c.id);
+                {people.map((c) => {
+                  const busy = !isFree(c.id);
                   return (
                     <option key={c.id} value={c.id} disabled={busy}>
-                      {c.name}
+                      {c.name}{isCoordinator && c.id === self?.id ? ' (you)' : ''}
                       {busy ? ' (Busy at this time)' : ''}
                     </option>
                   );
                 })}
               </select>
               <p className="mt-1 text-xs text-ink-3">
-                {checking ? 'Checking availability…' : "Every booking made here needs a coordinator. A returning client's own coordinator is suggested; grayed-out ones are already booked at this time."}
+                {checking ? 'Checking availability…' : isCoordinator ? (!people.length ? 'Nobody is free at this time. Go back and pick another slot.' : selfBusy ? 'You are not available at this time. Choose a colleague who is free, or go back and pick another slot.' : 'Only people who are free at this time are listed.') : "Every booking made here needs a coordinator. A returning client's own coordinator is suggested; grayed-out ones are already booked at this time."}
               </p>
             </div>
             <div className="flex gap-3">
               {back(4)}
-              <button className="btn btn-primary h-11 flex-1" disabled={!coordinatorId || (freeIds !== null && !freeIds.includes(coordinatorId))} onClick={() => setStep(6)}>
+              <button className="btn btn-primary h-11 flex-1" disabled={!coordinatorId || !isFree(coordinatorId)} onClick={() => setStep(6)}>
                 Next
               </button>
             </div>
@@ -250,12 +233,12 @@ export default function CreateBooking() {
               answers={answers}
               mode={mode}
               startsAt={startsAt}
-              coordinator={coordinators.find((c) => c.id === coordinatorId)?.name}
+              coordinator={people.find((c) => c.id === coordinatorId)?.name}
               titles={['Client details', 'Slot']}
               onEdit={(to) => setStep(to === 1 ? 3 : 4)}
             />
             <div className="flex gap-3">
-              {back(isCoordinator ? 4 : 5)}
+              {back(5)}
               <button className="btn btn-primary h-11 flex-1" disabled={submitting} onClick={confirm}>{submitting ? 'Creating…' : 'Create Booking'}</button>
             </div>
           </div>

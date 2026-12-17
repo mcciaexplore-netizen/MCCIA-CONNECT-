@@ -1,14 +1,14 @@
-import { asc, count, desc, eq, sql } from 'drizzle-orm';
-import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needString, optString, readBody, requireUser, slugify, UUID } from './_lib.js';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needEmail, needString, optString, ownedBy, readBody, requireUser, slugify, UUID, type AuthUser } from './_lib.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
-import { applets, applications, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
-import { answerProblem, BOOKING_MODES, kindOfCode, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
+import { applets, applications, callContacts, callLogs, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
+import { answerProblem, BOOKING_MODES, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, kindOfCode, MAX_CALL_COMMENT, normalizePhone, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
 
 /**
- * The Applications, Applets and Workshops pages. They have no function of their own (Vercel Hobby allows 12): /api/applications,
- * /api/applets, /api/workshops, /api/participants and /api/forms are rewrites onto /api/modules?section=..., which hands the request to these.
+ * The Applications, Applets, Workshops and Calling pages. They have no function of their own (Vercel Hobby allows 12): /api/applications,
+ * /api/applets, /api/workshops, /api/participants, /api/forms and /api/calls are rewrites onto /api/modules?section=..., which hands the request to these.
  */
-export const SECTIONS = ['applications', 'applets', 'workshops', 'participants', 'forms'] as const;
+export const SECTIONS = ['applications', 'applets', 'workshops', 'participants', 'forms', 'calls'] as const;
 export type Section = (typeof SECTIONS)[number];
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -301,6 +301,116 @@ async function formsApi(req: Request, method: Method, url: URL) {
   return { ...row, responseCount: n };
 }
 
+// ---------- Calling: admins keep the list, a coordinator sees and calls only the contacts given to them or added by them ----------
+
+const MAX_CALL_IDS = 100;
+
+/** A checked contact from the form or from a row of an imported file (everything but who calls them). */
+export const contactValues = (body: Record<string, unknown>) => {
+  const phone = needString(body.phone, 'Phone');
+  if (phone.replace(/\D/g, '').length < 6) throw new HttpError(400, `Phone "${phone}" is not a phone number`);
+  return {
+    companyName: optString(body.companyName) || null,
+    personName: needString(body.personName, 'Name'),
+    phone: normalizePhone(phone) ?? phone,
+    email: optString(body.email) ? needEmail(body.email) : null,
+    jobTitle: optString(body.jobTitle) || null,
+    notes: optString(body.notes) || null,
+  };
+};
+
+/** The coordinator a contact is given to: an active one, or null for nobody. */
+async function callerOf(value: unknown) {
+  const id = optString(value);
+  if (!id) return null;
+  const [row] = UUID.test(id) ? await db.select().from(coordinators).where(and(eq(coordinators.id, id), eq(coordinators.isActive, true))) : [];
+  if (!row) throw new HttpError(400, 'Coordinator not found or inactive');
+  return row;
+}
+
+/** The contact, when this person may call them (admins: anyone). */
+async function ownContact(user: AuthUser, id: string) {
+  const [row] = UUID.test(id) ? await db.select().from(callContacts).where(and(eq(callContacts.id, id), ownedBy(user, callContacts.coordinatorId))) : [];
+  if (!row) throw new HttpError(404, 'Contact not found');
+  return row;
+}
+
+/** Adds an entry to the contact's history and makes it their current state. */
+async function recordCall(user: AuthUser, contactId: string, call: { outcome: CallOutcome; comment: string | null; followUpOn: string | null }, ticketId?: string) {
+  const [, [row]] = await db.batch([
+    db.insert(callLogs).values({ contactId, ...call, calledBy: user.name }),
+    db
+      .update(callContacts)
+      .set({ status: call.outcome, followUpOn: call.followUpOn, lastComment: call.comment, lastCalledAt: new Date(), callCount: sql`${callContacts.callCount} + ${ticketId ? 0 : 1}`, ...(ticketId && { ticketId }) })
+      .where(eq(callContacts.id, contactId))
+      .returning(),
+  ]);
+  return row;
+}
+
+/** A session was booked from the Calling page: the contact becomes Booked and points at the ticket. A booking is not counted as another call. */
+export async function markContactBooked(user: AuthUser, contactId: string, ticketId: string, comment: string) {
+  const contact = await ownContact(user, contactId);
+  await recordCall(user, contact.id, { outcome: 'booked', comment, followUpOn: null }, ticketId);
+}
+
+async function callsApi(req: Request, method: Method, url: URL) {
+  if (method === 'GET') {
+    const user = await requireUser(req);
+    const historyOf = url.searchParams.get('history');
+    if (historyOf) return await db.select().from(callLogs).where(eq(callLogs.contactId, (await ownContact(user, historyOf)).id)).orderBy(desc(callLogs.createdAt));
+    return await db.select().from(callContacts).where(ownedBy(user, callContacts.coordinatorId)).orderBy(desc(callContacts.createdAt), asc(callContacts.personName));
+  }
+  const body = await readBody(req);
+
+  // { action: 'log', id, outcome, comment, followUpOn }: what came of a call. Admins, or the coordinator the contact is given to.
+  if (method === 'POST' && body.action === 'log') {
+    const user = await requireUser(req);
+    const contact = await ownContact(user, needString(body.id, 'Contact'));
+    const outcome = CALL_OUTCOMES.find((o) => o === body.outcome);
+    if (!outcome) throw new HttpError(400, 'Choose how the call ended');
+    const comment = optString(body.comment) || null;
+    if (!comment && !CALL_COMMENT_OPTIONAL.includes(outcome)) throw new HttpError(400, 'Write a comment on how the call ended');
+    if (comment && comment.length > MAX_CALL_COMMENT) throw new HttpError(400, `Keep the comment under ${MAX_CALL_COMMENT} characters`);
+    const row = await recordCall(user, contact.id, { outcome, comment, followUpOn: day(body.followUpOn, 'Follow-up') });
+    await audit(user, 'call.logged', 'call', contact.id, undefined, { name: contact.personName, outcome: CALL_LABELS[outcome], comment });
+    return row;
+  }
+
+  // A new contact: an admin gives it to anyone (or nobody yet), a coordinator's own additions are theirs.
+  if (method === 'POST' && body.action === undefined) {
+    const user = await requireUser(req);
+    const caller = await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId);
+    const [row] = await db.insert(callContacts).values({ ...contactValues(body), coordinatorId: caller?.id ?? null }).returning();
+    await audit(user, 'call.added', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
+    return row;
+  }
+
+  const user = await requireUser(req, 'super_admin');
+  // { action: 'assign', ids, coordinatorId } and DELETE { ids }: for the rows ticked in the list.
+  if (method === 'DELETE' || body.action === 'assign') {
+    const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    if (!ids.length || ids.length > MAX_CALL_IDS || !ids.every((id) => UUID.test(id))) throw new HttpError(400, `Choose between 1 and ${MAX_CALL_IDS} contacts at a time`);
+    if (method === 'DELETE') {
+      const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ name: callContacts.personName }); // their history goes with them (on delete cascade)
+      await audit(user, 'call.deleted', 'call', null, { contacts: gone.map((c) => c.name).join(', ') });
+      return { count: gone.length };
+    }
+    const caller = await callerOf(body.coordinatorId);
+    const moved = await db.update(callContacts).set({ coordinatorId: caller?.id ?? null }).where(inArray(callContacts.id, ids)).returning({ id: callContacts.id });
+    await audit(user, 'call.assigned', 'call', null, undefined, { coordinator: caller?.name ?? 'Nobody', contacts: moved.length });
+    return { count: moved.length };
+  }
+
+  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
+  const caller = await callerOf(body.coordinatorId);
+  const values = { ...contactValues(body), coordinatorId: caller?.id ?? null };
+  const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, idOf(body, 'Contact'))).returning();
+  if (!row) throw new HttpError(404, 'Contact not found');
+  await audit(user, 'call.updated', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
+  return row;
+}
+
 /** Which section a request is for: ?section= (after the rewrite) or the path itself (/api/workshops). */
 export function sectionOf(url: URL): Section | undefined {
   const name = url.searchParams.get('section') ?? /^\/api\/([a-z]+)\/?$/.exec(url.pathname)?.[1];
@@ -309,6 +419,6 @@ export function sectionOf(url: URL): Section | undefined {
 
 export function sectionApi(section: Section, req: Request, method: Method, url: URL) {
   if (section === 'forms') return formsApi(req, method, url);
-  const run = { applications: applicationsApi, applets: appletsApi, workshops: workshopsApi, participants: participantsApi }[section];
+  const run = { applications: applicationsApi, applets: appletsApi, workshops: workshopsApi, participants: participantsApi, calls: (r: Request, m: Method) => callsApi(r, m, url) }[section];
   return run(req, method);
 }

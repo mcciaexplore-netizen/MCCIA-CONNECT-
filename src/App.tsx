@@ -5,7 +5,7 @@ import { useData } from './context/DataContext';
 import { homeFor, usePublicSettings } from './lib/utils';
 import type { Role } from './types';
 import Layout from './components/layout/Layout';
-import { Applets, Applications, AuditLogs, Calendar, ClientProfile, Clients, Companies, CompanyDetail, Coordinators, CreateBooking, Dashboard, FormBuilder, MyAccount, MyClients, MyDashboard, MySchedule, MySlots, MyTickets, preload, PreDevBriefs, Settings, SlotManager, TicketDetail, Tickets, WorkshopDetail, Workshops } from './lib/pages';
+import { Applets, Applications, AuditLogs, Calendar, Calling, ClientProfile, Clients, Companies, CompanyDetail, Coordinators, CreateBooking, Dashboard, FormBuilder, MyAccount, MyClients, MyDashboard, MySchedule, MySlots, MyTickets, preload, PreDevBriefs, Settings, SlotManager, TicketDetail, Tickets, WorkshopDetail, Workshops } from './lib/pages';
 import BookingPage from './pages/public/BookingPage';
 import ConfirmationPage from './pages/public/ConfirmationPage';
 import FeedbackPage from './pages/public/FeedbackPage';
@@ -67,6 +67,7 @@ export default function App() {
           <Route path="workshops" element={<Workshops />} />
           <Route path="workshops/:workshopId" element={<WorkshopDetail />} />
           <Route path="predev-briefs" element={<PreDevBriefs />} />
+          <Route path="calling" element={<Calling />} />
         </Route>
 
         <Route path="/coordinator" element={<ProtectedRoute role="coordinator" />}>
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="account" element={<MyAccount />} />
           <Route path="applications" element={<Applications />} />
           <Route path="predev-briefs" element={<PreDevBriefs />} />
+          <Route path="calling" element={<Calling />} />
         </Route>
 
         <Route path="/book/:moduleSlug" element={<BookingPage />} />

@@ -5,6 +5,8 @@ import type {
   Availability,
   BookingMode,
   BookingStatus,
+  CallOutcome,
+  CallStatus,
   DateOverride,
   FormField,
   InternalNote,
@@ -345,5 +347,38 @@ export const formResponses = pgTable('form_responses', {
   id: id(),
   formId: uuid('form_id').notNull().references(() => customForms.id),
   answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/**
+ * A person to phone (the Calling page). Admins keep the list and give each contact to a coordinator, who sees only their own. The status, follow-up,
+ * count and last comment are those of the newest call_logs row, kept here so the list needs no second query.
+ */
+export const callContacts = pgTable('call_contacts', {
+  id: id(),
+  companyName: text('company_name'),
+  personName: text('person_name').notNull(),
+  phone: text('phone').notNull(), // 10 digits when it is an Indian number, otherwise as typed
+  email: text('email'),
+  jobTitle: text('job_title'),
+  notes: text('notes'),
+  coordinatorId: uuid('coordinator_id').references(() => coordinators.id), // null = nobody's yet (only admins see it)
+  status: text('status').$type<CallStatus>().notNull().default('new'),
+  followUpOn: date('follow_up_on'), // YYYY-MM-DD, studio time
+  callCount: integer('call_count').notNull().default(0),
+  lastComment: text('last_comment'),
+  lastCalledAt: timestamp('last_called_at', { withTimezone: true }),
+  ticketId: uuid('ticket_id').references(() => tickets.id), // the latest session booked from here (emptied when that ticket is deleted)
+  createdAt: createdAt(),
+});
+
+/** One call, or one booking made from the Calling page. Never edited; goes when its contact is deleted. */
+export const callLogs = pgTable('call_logs', {
+  id: id(),
+  contactId: uuid('contact_id').notNull().references(() => callContacts.id),
+  outcome: text('outcome').$type<CallOutcome>().notNull(),
+  comment: text('comment'),
+  followUpOn: date('follow_up_on'),
+  calledBy: text('called_by').notNull(), // the name of who called
   createdAt: createdAt(),
 });
