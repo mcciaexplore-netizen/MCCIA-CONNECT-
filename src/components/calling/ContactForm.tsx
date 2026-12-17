@@ -1,15 +1,16 @@
-import { useState, type FormEvent } from 'react';
-import { useData } from '../../context/DataContext';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useData, usePageData } from '../../context/DataContext';
 import { CALL_PURPOSES, contactTitle, normalizePhone, phonesOf, type CallContact } from '../../types';
 import Modal from '../ui/Modal';
 
-const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'purpose', 'notes'] as const;
+const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'purpose', 'applicationName', 'applicationLink', 'notes'] as const;
 const numbers = (phone: string) => phonesOf(phone).map((p) => normalizePhone(p) ?? p);
 const same = (a: string, b: string) => numbers(a).some((p) => numbers(b).includes(p));
 
 /** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (a name learned on the call, a corrected number). A number that is already on the list is pointed out, not refused: colleagues can share one. */
 export default function ContactForm({ contact, cardId: opened, onClose }: { contact?: CallContact; cardId?: string; onClose: () => void }) {
-  const { callCards, calls, coordinators, getCoordinator, mutate, role } = useData();
+  usePageData('applications');
+  const { applications, callCards, calls, coordinators, getCoordinator, mutate, role } = useData();
   const active = coordinators.filter((c) => c.isActive);
   const [value, setValue] = useState(() => Object.fromEntries(FIELDS.map((key) => [key, contact?.[key] ?? ''])) as Record<(typeof FIELDS)[number], string>);
   const [coordinatorId, setCoordinatorId] = useState(active.find((c) => c.id === contact?.coordinatorId)?.id ?? '');
@@ -22,6 +23,10 @@ export default function ContactForm({ contact, cardId: opened, onClose }: { cont
       <input id={`contact-${key}`} className="input" value={value[key]} onChange={(e) => setValue({ ...value, [key]: e.target.value })} {...props} />
     </div>
   );
+
+  /** Choosing one of the Applications page's fills in its link; another name leaves the link as typed, unless it was filled in from the list. */
+  const linkOf = (name: string) => applications.find((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase())?.url;
+  const nameApplication = (name: string) => setValue({ ...value, applicationName: name, applicationLink: linkOf(name) ?? (value.applicationLink === linkOf(value.applicationName) ? '' : value.applicationLink) });
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,6 +47,9 @@ export default function ContactForm({ contact, cardId: opened, onClose }: { cont
           {field('jobTitle', 'Designation')}
           {field('purpose', 'Purpose', { list: 'contact-purposes', placeholder: 'What are they interested in?' })}
           <datalist id="contact-purposes">{CALL_PURPOSES.map((p) => <option key={p} value={p} />)}</datalist>
+          {field('applicationName', 'Application they are interested in', { list: 'contact-applications', placeholder: 'Choose one or type a name', required: Boolean(value.applicationLink.trim()), onChange: (e: ChangeEvent<HTMLInputElement>) => nameApplication(e.target.value) })}
+          <datalist id="contact-applications">{applications.map((a) => <option key={a.id} value={a.name} />)}</datalist>
+          {field('applicationLink', 'Application link', { placeholder: 'https://…' })}
           <div>
             <label className="label" htmlFor="contact-card">Card</label>
             <select id="contact-card" className="input" value={cardId} onChange={(e) => setCardId(e.target.value)}>

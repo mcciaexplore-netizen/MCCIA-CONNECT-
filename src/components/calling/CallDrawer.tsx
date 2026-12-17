@@ -4,6 +4,7 @@ import { useData, usePageData } from '../../context/DataContext';
 import { errorMessage, formatDate, formatDateTime } from '../../lib/utils';
 import { phonesOf, type CallContact, type CallLog } from '../../types';
 import Drawer from '../ui/Drawer';
+import ApplicationName from './ApplicationName';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
 import CallLogForm from './CallLogForm';
@@ -27,6 +28,7 @@ export default function CallDrawer({ contact: c, mayCall, onEdit, onClose }: { c
         <div className="flex items-center justify-between gap-3"><p className="text-xl font-semibold tracking-wide">{phonesOf(c.phone).map((p) => <a key={p} className="block hover:text-primary" href={mayCall ? `tel:${p.replace(/[^\d+]/g, '')}` : undefined}>{p}</a>)}{!c.phone && 'No number'}</p><CallBadge status={c.status} /></div>
         <p className="text-ink-2">{[c.jobTitle, c.companyName].filter(Boolean).join(', ')}</p>
         {c.email && <a className="block break-all text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a>}
+        {c.applicationName && <p>Interested in: <ApplicationName contact={c} /></p>}
         {c.purpose && <p>Purpose: {c.purpose}</p>}
         {seesAll && <p className="text-ink-2">Coordinator: {getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}</p>}
         {c.followUpOn && <p className="text-ink-2">Follow up on {formatDate(`${c.followUpOn}T12:00:00Z`)}</p>}

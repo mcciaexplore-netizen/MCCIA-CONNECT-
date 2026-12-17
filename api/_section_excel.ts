@@ -111,8 +111,8 @@ export async function exportSection(section: ExcelSection, settings: AppSettings
     addSheet(
       workbook,
       TAB.calls,
-      [...COLUMNS.calls, { header: 'Status', width: 16 }, { header: 'Calls', width: 8 }, { header: 'Last Comment', width: 40 }, { header: 'Last Called', width: 22 }, { header: 'Follow-up On', width: 14 }, { header: 'Card', width: 24 }],
-      contacts.map((c) => [c.companyName ?? '', c.personName, c.phone, c.email ?? '', c.jobTitle ?? '', c.purpose ?? '', (c.coordinatorId && nameOf.get(c.coordinatorId)) ?? '', c.notes ?? '', CALL_LABELS[c.status], c.callCount, c.lastComment ?? '', called(c.lastCalledAt), ddmmyyyy(c.followUpOn), (c.cardId && cardName.get(c.cardId)) ?? '']),
+      [...COLUMNS.calls, { header: 'Status', width: 16 }, { header: 'Calls', width: 8 }, { header: 'Last Comment', width: 40 }, { header: 'Last Called', width: 22 }, { header: 'Follow-up On', width: 14 }, { header: 'Card', width: 24 }, { header: 'Application', width: 26 }, { header: 'Application Link', width: 36 }],
+      contacts.map((c) => [c.companyName ?? '', c.personName, c.phone, c.email ?? '', c.jobTitle ?? '', c.purpose ?? '', (c.coordinatorId && nameOf.get(c.coordinatorId)) ?? '', c.notes ?? '', CALL_LABELS[c.status], c.callCount, c.lastComment ?? '', called(c.lastCalledAt), ddmmyyyy(c.followUpOn), (c.cardId && cardName.get(c.cardId)) ?? '', c.applicationName ?? '', c.applicationLink ?? '']),
     );
     count = contacts.length;
   } else if (section === 'participants') {

@@ -1,6 +1,7 @@
 import { useData } from '../../context/DataContext';
 import { cn, formatDate } from '../../lib/utils';
 import type { CallContact } from '../../types';
+import ApplicationName from './ApplicationName';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
 
@@ -27,6 +28,7 @@ export default function CallCards({ contacts, isDue, mayCall, onOpen }: Props) {
           </div>
           <div>
             <p className="text-lg font-semibold tracking-wide">{c.phone || 'No number'}</p>
+            {c.applicationName && <p className="truncate">Interested in: <ApplicationName contact={c} /></p>}
             {c.purpose && <p className="truncate">{c.purpose}</p>}
             {c.email && <p className="truncate text-ink-2">{c.email}</p>}
           </div>
