@@ -9,6 +9,7 @@ import Icon from '../ui/Icon';
 import ModePill from '../ui/ModePill';
 import ModuleBadge from '../ui/ModuleBadge';
 import ReassignModal from '../ui/ReassignModal';
+import StatusBadge from '../ui/StatusBadge';
 import RescheduleModal from './RescheduleModal';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -22,7 +23,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Right column: the ticket's own properties. Status and due date are editable; admins can reassign. */
 export default function DetailsPanel({ ticket }: { ticket: Ticket }) {
-  const { role, base, modules, clients, companies, getClient, getModule, getCoordinator, getSession, mutate } = useData();
+  const { role, callingOnly, base, modules, clients, companies, getClient, getModule, getCoordinator, getSession, mutate } = useData();
   const navigate = useNavigate();
   const [reassigning, setReassigning] = useState(false);
   const [editingDue, setEditingDue] = useState(false);
@@ -43,11 +44,11 @@ export default function DetailsPanel({ ticket }: { ticket: Ticket }) {
       <p className="text-2xl font-semibold text-primary">{ticket.ticketNumber}</p>
 
       <Field label="Status">
-        <select className="input" value={ticket.status} disabled={ticket.status === 'cancelled'} onChange={(e) => (e.target.value !== 'cancelled' || confirmCancel()) && update({ status: e.target.value as TicketStatus })}>
+        {callingOnly ? <StatusBadge status={ticket.status} /> : <select className="input" value={ticket.status} disabled={ticket.status === 'cancelled'} onChange={(e) => (e.target.value !== 'cancelled' || confirmCancel()) && update({ status: e.target.value as TicketStatus })}>
           {TICKET_STATUSES.map((s) => (
             <option key={s} value={s}>{statusText(s)}</option>
           ))}
-        </select>
+        </select>}
       </Field>
 
       <Field label="Module">
@@ -100,20 +101,20 @@ export default function DetailsPanel({ ticket }: { ticket: Ticket }) {
         ) : (
           <div className="flex items-center justify-between">
             <span>{formatDate(ticket.dueDate)}</span>
-            <button title="Change due date" className="rounded p-1 text-ink-2 hover:bg-page hover:text-primary" onClick={() => setEditingDue(true)}><Icon name="pencil" /></button>
+            {!callingOnly && <button title="Change due date" className="rounded p-1 text-ink-2 hover:bg-page hover:text-primary" onClick={() => setEditingDue(true)}><Icon name="pencil" /></button>}
           </div>
         )}
       </Field>
 
       <Field label="Created">{formatDate(ticket.createdAt)}</Field>
       <Field label="Booking mode">
-        {booking && ticket.status !== 'cancelled' ? (
+        {booking && !callingOnly && ticket.status !== 'cancelled' ? (
           <select className="input" aria-label="Booking mode" value={booking.mode} onChange={(e) => mutate('/api/tickets', 'PATCH', { id: ticket.id, mode: e.target.value as BookingMode }, 'Booking mode changed')}>
             {BOOKING_MODES.map((m) => <option key={m} value={m}>{m === 'online' ? 'Online' : 'Offline'}</option>)}
           </select>
         ) : mode ? <ModePill mode={mode} /> : '—'}
       </Field>
-      {booking?.status === 'scheduled' && isOpen(ticket.status) && <button className="btn w-full" onClick={() => setRescheduling(true)}>Reschedule</button>}
+      {!callingOnly && booking?.status === 'scheduled' && isOpen(ticket.status) && <button className="btn w-full" onClick={() => setRescheduling(true)}>Reschedule</button>}
       {rescheduling && booking && <RescheduleModal ticket={ticket} booking={booking} onClose={() => setRescheduling(false)} />}
       {role === 'super_admin' && <button className="btn btn-danger w-full" onClick={remove}>Delete ticket</button>}
 

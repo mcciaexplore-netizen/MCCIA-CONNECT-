@@ -21,7 +21,7 @@ import type { Client, Ticket } from '../../types';
  */
 export default function CompanyDetail() {
   const { companyId } = useParams();
-  const { companies, clients, tickets, getClient, getCoordinator, getModule, getSession, mutate } = useData();
+  const { companies, clients, tickets, getClient, getCoordinator, getModule, getSession, callingOnly, mutate } = useData();
   const page = usePageData('companies', 'clients', 'tickets', 'bookings');
   const navigate = useNavigate();
   const [reassigning, setReassigning] = useState(false);
@@ -78,7 +78,7 @@ export default function CompanyDetail() {
           <h1 className="page-title">{company.name}</h1>
           <p className="page-sub">{company.clientCount} clients · {company.bookingCount} bookings{company.lastBooking ? ` · last ${formatDate(company.lastBooking)}` : ''}</p>
         </div>
-        <button className="btn btn-danger" onClick={remove}>Delete company</button>
+        {!callingOnly && <button className="btn btn-danger" onClick={remove}>Delete company</button>}
       </div>
 
       <CompanyCard company={company} members={members} />
@@ -88,11 +88,11 @@ export default function CompanyDetail() {
           <p className="label">Coordinator</p>
           {coordinator ? <span className="inline-flex items-center gap-2"><Avatar name={coordinator.name} color={coordinator.color} size="sm" />{coordinator.name}</span> : <span className="text-danger">Unassigned</span>}
         </div>
-        {members.length > 0 && <button className="btn" onClick={() => setReassigning(true)}>{coordinator ? 'Reassign' : 'Assign'}</button>}
+        {!callingOnly && members.length > 0 && <button className="btn" onClick={() => setReassigning(true)}>{coordinator ? 'Reassign' : 'Assign'}</button>}
       </section>
 
       <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-2">Clients</h2>
-      <DataTable columns={columns} data={members} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/clients/${c.id}`)} onEdit={(c) => setEditingId(c.id)} empty="No clients in this company yet." emptyIcon="users" />
+      <DataTable columns={columns} data={members} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/clients/${c.id}`)} onEdit={callingOnly ? undefined : (c) => setEditingId(c.id)} empty="No clients in this company yet." emptyIcon="users" />
 
       <h2 className="mb-2 mt-6 text-[11px] font-semibold uppercase tracking-wide text-ink-2">Ticket history ({history.length})</h2>
       <DataTable columns={historyColumns} data={pageOf(history, historyPage).rows} rowKey={(t) => t.id} onRowClick={(t) => navigate(`/admin/tickets/${t.id}`)} empty="No tickets yet." emptyIcon="ticket" />

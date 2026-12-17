@@ -8,7 +8,7 @@ export interface NavSection {
 }
 
 // The icon bar shows the sections; the nav panel next to it lists the active section's pages.
-export const NAV: Record<Role, NavSection[]> = {
+const NAV: Record<Role, NavSection[]> = {
   super_admin: [
     { title: 'Dashboard', icon: 'grid', items: [{ to: '/admin/dashboard', label: 'Dashboard' }] },
     { title: 'Calendar', icon: 'calendar', items: [{ to: '/admin/calendar', label: 'Calendar' }] },
@@ -71,13 +71,27 @@ export const NAV: Record<Role, NavSection[]> = {
   ],
 };
 
-export function activeSection(role: Role, pathname: string) {
-  return NAV[role].find((section) => section.items.some((item) => pathname.startsWith(item.to))) ?? NAV[role][0];
+/** For somebody who only calls: the admin's pages that show data (no settings, no booking from scratch), their own password, and Calling. */
+const CALLING_NAV: NavSection[] = [
+  ...NAV.super_admin
+    .filter((section) => section.title !== 'Settings' && section.title !== 'Calling')
+    .map((section) => ({ ...section, items: section.items.filter((item) => item.to !== '/admin/create-booking') })),
+  { title: 'Account', icon: 'settings', items: [{ to: '/admin/account', label: 'Change password' }] },
+  ...NAV.super_admin.filter((section) => section.title === 'Calling'),
+];
+
+export const navFor = (role: Role, callingOnly: boolean) => (callingOnly ? CALLING_NAV : NAV[role]);
+
+/** Whether somebody who only calls may open this address: their own pages, and Create booking (which the Calling page opens with a contact). */
+export const callingMayOpen = (pathname: string) => pathname.startsWith('/admin/create-booking') || CALLING_NAV.some((section) => section.items.some((item) => pathname.startsWith(item.to)));
+
+export function activeSection(nav: NavSection[], pathname: string) {
+  return nav.find((section) => section.items.some((item) => pathname.startsWith(item.to))) ?? nav[0];
 }
 
 /** e.g. ["Tickets", "My tickets", "Details"] for /coordinator/tickets/123. */
-export function breadcrumb(role: Role, pathname: string) {
-  const section = activeSection(role, pathname);
+export function breadcrumb(nav: NavSection[], pathname: string) {
+  const section = activeSection(nav, pathname);
   const item = section.items.find((i) => pathname.startsWith(i.to));
   return [...new Set([section.title, ...(item ? [item.label] : [])])].concat(item && pathname !== item.to ? ['Details'] : []);
 }

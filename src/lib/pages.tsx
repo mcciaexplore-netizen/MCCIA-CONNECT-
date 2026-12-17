@@ -111,7 +111,7 @@ const ROUTES: [RegExp, Name[]][] = [
   [/^\/coordinator\/schedule/, ['MySchedule']],
   [/^\/coordinator\/slots/, ['MySlots']],
   [/^\/coordinator\/create-booking/, ['CreateBooking']],
-  [/^\/coordinator\/account/, ['MyAccount']],
+  [/^\/(admin|coordinator)\/account/, ['MyAccount']],
 ];
 export function preloadRoute(pathname: string) {
   ROUTES.find(([pattern]) => pattern.test(pathname))?.[1].forEach((name) => void s[name].warm());

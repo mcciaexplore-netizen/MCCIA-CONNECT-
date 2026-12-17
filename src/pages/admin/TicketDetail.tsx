@@ -20,10 +20,10 @@ type Tab = 'overview' | 'notes' | 'audit';
  */
 export default function TicketDetail() {
   const { ticketId } = useParams();
-  const { tickets, role, base, getSession } = useData();
+  const { tickets, role, seesAll, base, getSession } = useData();
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('overview');
-  const page = usePageData('tickets', 'clients', 'bookings', ...(role === 'super_admin' ? (['companies'] as const) : []));
+  const page = usePageData('tickets', 'clients', 'bookings', ...(seesAll ? (['companies'] as const) : []));
 
   const ticket = tickets.find((t) => t.id === ticketId);
   const auditLogs = useEntityLogs(ticketId ? [ticketId] : [], role === 'super_admin' && tab === 'audit', tickets);

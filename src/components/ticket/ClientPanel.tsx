@@ -10,7 +10,7 @@ import Icon from '../ui/Icon';
 
 /** Left column: the client's contact panel and (for admins) their coordinator history. */
 export default function ClientPanel({ ticket }: { ticket: Ticket }) {
-  const { role, tickets, clients, getClient, getCoordinator } = useData();
+  const { role, callingOnly, seesAll, tickets, clients, getClient, getCoordinator } = useData();
   const [historyOpen, setHistoryOpen] = useState(true);
   const [editing, setEditing] = useState(false);
   const client = getClient(ticket.clientId);
@@ -40,7 +40,7 @@ export default function ClientPanel({ ticket }: { ticket: Ticket }) {
         <h2 className="mt-3 text-lg font-bold">{client.personName}</h2>
         <p className="text-sm text-ink-2">{client.companyName}</p>
       </div>
-      {role === 'super_admin' && client.companyId && (
+      {seesAll && client.companyId && (
         <Link className="mt-2 block text-center text-sm text-primary hover:underline" to={`/admin/companies/${client.companyId}`}>
           {companyTickets} ticket{companyTickets === 1 ? '' : 's'} from this company →
         </Link>
@@ -49,7 +49,7 @@ export default function ClientPanel({ ticket }: { ticket: Ticket }) {
 
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-2">Contact Properties</h3>
-        <button title="Edit contact" className="rounded p-1 text-ink-2 hover:bg-page hover:text-primary" onClick={() => setEditing(true)}><Icon name="pencil" /></button>
+        {!callingOnly && <button title="Edit contact" className="rounded p-1 text-ink-2 hover:bg-page hover:text-primary" onClick={() => setEditing(true)}><Icon name="pencil" /></button>}
       </div>
       <dl className="space-y-3">
         {fields.map(([label, value]) => (

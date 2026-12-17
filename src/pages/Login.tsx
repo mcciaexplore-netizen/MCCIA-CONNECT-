@@ -5,13 +5,13 @@ import Logo from '../components/ui/Logo';
 import { errorMessage, homeFor } from '../lib/utils';
 
 export default function Login() {
-  const { authLoading, role, signIn } = useData();
+  const { authLoading, role, signIn, callingOnly } = useData();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (!authLoading && role) return <Navigate to={homeFor(role)} replace />;
+  if (!authLoading && role) return <Navigate to={homeFor(role, callingOnly)} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

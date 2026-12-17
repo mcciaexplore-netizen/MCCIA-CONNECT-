@@ -1,17 +1,30 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, notInArray, or } from 'drizzle-orm';
 import { hashPassword } from './_auth.js';
 import { parseHours } from './_availability.js';
-import { audit, db, handler, HttpError, isUniqueViolation, needEmail, needPassword, needString, optString, readBody, requireUser, UUID } from './_lib.js';
-import { coordinators, users } from './_schema.js';
+import { audit, db, handler, HttpError, isUniqueViolation, needEmail, needPassword, needString, optString, readBody, requireUser, seesAll, UUID } from './_lib.js';
+import { bookings, clients, companies, coordinators, tickets, users } from './_schema.js';
+import { CLOSED_STATUSES } from '../src/types/index.js';
 
 const color = (value: unknown) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#0157b3');
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
 
+/** Somebody who only calls holds no consultations, so whatever they still have must go to somebody else first. */
+async function ensureHoldsNothing(id: string, name: string) {
+  const [company, client, ticket, session] = await Promise.all([
+    db.select({ id: companies.id }).from(companies).where(eq(companies.assignedCoordinatorId, id)).limit(1),
+    db.select({ id: clients.id }).from(clients).where(eq(clients.assignedCoordinatorId, id)).limit(1),
+    db.select({ id: tickets.id }).from(tickets).where(or(eq(tickets.followUpCoordinatorId, id), and(eq(tickets.coordinatorId, id), notInArray(tickets.status, [...CLOSED_STATUSES])))).limit(1),
+    db.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.coordinatorId, id), eq(bookings.status, 'scheduled'), gt(bookings.endTime, new Date()))).limit(1),
+  ]);
+  const held = [company.length && 'companies', client.length && 'clients', ticket.length && 'open tickets', session.length && 'upcoming sessions'].filter(Boolean);
+  if (held.length) throw new HttpError(409, `${name} still has ${held.join(', ')}. Reassign them first, then switch on Calling only.`);
+}
+
 export default handler({
-  // Admins see everyone; a coordinator only sees their own record.
+  // Admins (and whoever only calls) see everyone; a coordinator only sees their own record.
   GET: async (req) => {
     const user = await requireUser(req);
-    const self = user.role === 'super_admin' ? undefined : eq(coordinators.id, user.coordinatorId!);
+    const self = seesAll(user) ? undefined : eq(coordinators.id, user.coordinatorId!);
     return await db.select().from(coordinators).where(self).orderBy(asc(coordinators.name));
   },
 
@@ -30,10 +43,10 @@ export default handler({
         db.insert(users).values({ id: userId, email, passwordHash, name, role: 'coordinator' }),
         db
           .insert(coordinators)
-          .values({ authUserId: userId, name, email, phone: optString(body.phone) || null, color: color(body.color), initials: initialsOf(name) })
+          .values({ authUserId: userId, name, email, phone: optString(body.phone) || null, color: color(body.color), initials: initialsOf(name), callingOnly: body.callingOnly === true })
           .returning(),
       ]);
-      await audit(user, 'coordinator.created', 'coordinator', coordinator.id, undefined, { name, email });
+      await audit(user, 'coordinator.created', 'coordinator', coordinator.id, undefined, { name, email, ...(coordinator.callingOnly && { callingOnly: true }) });
       return coordinator;
     } catch (e) {
       throw isUniqueViolation(e) ? new HttpError(409, 'A coordinator with this email already exists') : e;
@@ -84,10 +97,13 @@ export default handler({
     if (body.phone !== undefined) patch.phone = optString(body.phone) || null;
     if (body.color !== undefined) patch.color = color(body.color);
     if (body.isActive !== undefined) patch.isActive = Boolean(body.isActive);
+    if (body.callingOnly !== undefined) patch.callingOnly = body.callingOnly === true;
     // Only what really changed is saved and logged (the edit form sends every field).
     for (const key of Object.keys(patch) as (keyof typeof patch)[]) if (patch[key] === before[key]) delete patch[key];
     const passwordHash = typeof body.password === 'string' && body.password ? await hashPassword(needPassword(body.password)) : undefined;
     if (!Object.keys(patch).length && !passwordHash) throw new HttpError(400, 'Nothing to update');
+
+    if (patch.callingOnly) await ensureHoldsNothing(id, before.name);
 
     // The login (users row) follows the coordinator's name, email and active flag, and carries the password.
     const login = {

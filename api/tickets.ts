@@ -73,8 +73,9 @@ async function updateTicket(user: AuthUser, id: string, body: Record<string, unk
     if (user.role !== 'super_admin') throw new HttpError(403, 'Only admins can assign tickets');
     const newId = typeof body.coordinatorId === 'string' && body.coordinatorId ? body.coordinatorId : null;
     if (newId !== ticket.coordinatorId) {
-      const names = new Map((await db.select({ id: coordinators.id, name: coordinators.name, isActive: coordinators.isActive }).from(coordinators)).map((c) => [c.id, c]));
+      const names = new Map((await db.select({ id: coordinators.id, name: coordinators.name, isActive: coordinators.isActive, callingOnly: coordinators.callingOnly }).from(coordinators)).map((c) => [c.id, c]));
       if (newId && !names.get(newId)?.isActive) throw new HttpError(400, 'Coordinator not found or inactive');
+      if (newId && names.get(newId)?.callingOnly) throw new HttpError(400, `${names.get(newId)!.name} only does calling and does not take consultations`);
       // The coordinator the ticket's company already has (the company decides; the client's own is the fallback).
       const [owner] = await db
         .select({ company: companies.assignedCoordinatorId, client: clients.assignedCoordinatorId })

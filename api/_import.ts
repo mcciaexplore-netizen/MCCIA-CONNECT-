@@ -1,4 +1,4 @@
-import { inArray, sql, type SQL } from 'drizzle-orm';
+import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { studioTime } from './_availability.js';
 import { companyCoordinatorOf, companyIdOf } from './_companies.js';
 import { downloadName, FIELD, norm } from './_excel.js';
@@ -462,7 +462,7 @@ export async function importRows({ user, module, modules: allModules, postQuesti
 
   const [settings, coordinatorRows, configs] = await Promise.all([
     loadSettings(),
-    db.select({ id: coordinators.id, name: coordinators.name, email: coordinators.email }).from(coordinators),
+    db.select({ id: coordinators.id, name: coordinators.name, email: coordinators.email }).from(coordinators).where(eq(coordinators.callingOnly, false)), // whoever only calls is given no tickets
     db.select({ moduleId: slotConfig.moduleId, slotIncrement: slotConfig.slotIncrement }).from(slotConfig),
   ]);
   const infos: ModuleInfo[] = allModules.map((m) => ({ ...m, slotMinutes: configs.find((c) => c.moduleId === m.id)?.slotIncrement ?? 60, postQuestions: postQuestionsOf(m.id) }));
@@ -515,7 +515,7 @@ export async function importRows({ user, module, modules: allModules, postQuesti
   report.upcomingOnline = ok.filter(wantsMeet).length;
   const missing = new Map<string, number>();
   for (const p of ok) if (p.missingCoordinator) missing.set(p.missingCoordinator, (missing.get(p.missingCoordinator) ?? 0) + 1);
-  for (const [name, n] of missing) report.warnings.push(`Coordinator "${name}" is not in this app: ${n} ${n === 1 ? 'ticket is' : 'tickets are'} left unassigned. Add them under Coordinators first to keep it.`);
+  for (const [name, n] of missing) report.warnings.push(`Coordinator "${name}" is not in this app (or only does calling): ${n} ${n === 1 ? 'ticket is' : 'tickets are'} left unassigned. Add them under Coordinators first to keep it.`);
   if (dryRun || !ok.length) return report;
 
   // One request writes the whole chunk or none of it.

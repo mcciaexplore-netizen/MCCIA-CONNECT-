@@ -9,7 +9,7 @@ import { cn, isOpen } from '../../lib/utils';
 import type { Coordinator } from '../../types';
 
 export default function Coordinators() {
-  const { coordinators, tickets, clients } = useData();
+  const { coordinators, tickets, clients, callingOnly } = useData();
   const page = usePageData('tickets', 'clients', 'bookings');
   const [adding, setAdding] = useState(false);
   const [selectedId, setSelectedId] = useState('');
@@ -17,7 +17,7 @@ export default function Coordinators() {
 
   const columns: Column<Coordinator>[] = [
     { header: '', cell: (c) => <Avatar name={c.name} color={c.color} size="sm" />, className: 'w-10' },
-    { header: 'Name', cell: (c) => <span className="font-medium">{c.name}</span> },
+    { header: 'Name', cell: (c) => <span className="font-medium">{c.name}{c.callingOnly && <span className="ml-2 rounded-full bg-primary-light px-2 py-0.5 text-[11px] text-primary-dark">Calling only</span>}</span> },
     { header: 'Email', cell: (c) => c.email },
     { header: 'Phone', cell: (c) => c.phone || '—' },
     { header: 'Active Clients', cell: (c) => clients.filter((client) => client.assignedCoordinatorId === c.id).length },
@@ -38,10 +38,10 @@ export default function Coordinators() {
           <h1 className="page-title">Coordinators</h1>
           <p className="page-sub">Staff who run sessions and handle tickets. Click a row for their numbers.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setAdding(true)}>+ Add Coordinator</button>
+        {!callingOnly && <button className="btn btn-primary" onClick={() => setAdding(true)}>+ Add Coordinator</button>}
       </div>
 
-      <DataTable columns={columns} data={coordinators} rowKey={(c) => c.id} onRowClick={(c) => setSelectedId(c.id)} empty="No coordinators yet." emptyIcon="user-group" emptyAction={{ label: '+ Add Coordinator', onClick: () => setAdding(true) }} />
+      <DataTable columns={columns} data={coordinators} rowKey={(c) => c.id} onRowClick={(c) => setSelectedId(c.id)} empty="No coordinators yet." emptyIcon="user-group" emptyAction={callingOnly ? undefined : { label: '+ Add Coordinator', onClick: () => setAdding(true) }} />
 
       {adding && <CoordinatorForm onClose={() => setAdding(false)} />}
       {selected && <CoordinatorPanel coordinator={selected} onClose={() => setSelectedId('')} />}

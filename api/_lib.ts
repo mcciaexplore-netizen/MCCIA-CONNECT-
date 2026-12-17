@@ -132,7 +132,10 @@ export interface AuthUser extends Actor {
   email: string;
   role: Role;
   coordinatorId: string | null; // coordinators.id, for coordinators
+  callingOnly: boolean; // a coordinator who only calls: sees what an admin sees, and changes nothing but their own contacts (see requireUser)
 }
+
+export const VIEW_ONLY = 'Your account is view only. You can change only your own numbers on the Calling page.';
 
 /** The signed-in staff member behind the session cookie, or null (also for public callers). */
 export async function getUser(req: Request): Promise<AuthUser | null> {
@@ -149,25 +152,47 @@ export async function getUser(req: Request): Promise<AuthUser | null> {
   if (!row || !(ROLES as readonly string[]).includes(row.role)) return null;
   if (claims.pv !== passwordStamp(row.passwordHash)) return null; // the password changed since this session began
 
-  const user: AuthUser = { id: row.id, email: row.email, role: row.role, name: row.name, coordinatorId: null };
+  const user: AuthUser = { id: row.id, email: row.email, role: row.role, name: row.name, coordinatorId: null, callingOnly: false };
   if (row.role === 'coordinator') {
     if (!found.coordinator?.isActive) return null;
     user.coordinatorId = found.coordinator.id;
     user.name = found.coordinator.name;
+    user.callingOnly = found.coordinator.callingOnly;
   }
   return user;
 }
 
-export async function requireUser(req: Request, ...roles: Role[]): Promise<AuthUser> {
+/**
+ * The signed-in person, for the few changes a calling-only coordinator may make too: logging a call, editing their own contact, their own
+ * password. Everything else goes through requireUser, which refuses them any change, so a new endpoint is closed to them unless it uses this.
+ */
+export async function requireCaller(req: Request): Promise<AuthUser> {
   const user = await getUser(req);
   if (!user) throw new HttpError(401, 'Sign in required');
+  return user;
+}
+
+/** The signed-in person (with one of these roles, when given). Somebody who is calling-only may only read. */
+export async function requireUser(req: Request, ...roles: Role[]): Promise<AuthUser> {
+  const user = await requireCaller(req);
+  if (user.callingOnly && req.method !== 'GET') throw new HttpError(403, VIEW_ONLY);
   if (roles.length && !roles.includes(user.role)) throw new HttpError(403, 'You do not have access to this');
   return user;
 }
 
-/** WHERE clause limiting rows to the signed-in coordinator's own; admins see everything (undefined = no filter). */
+/** Who sees everybody's records: admins, and a calling-only coordinator (who cannot change them). */
+export const seesAll = (user: AuthUser) => user.role === 'super_admin' || user.callingOnly;
+
+/** For reading what only admins and calling-only coordinators see (companies, applets, workshops ...). */
+export async function requireViewer(req: Request): Promise<AuthUser> {
+  const user = await requireUser(req);
+  if (!seesAll(user)) throw new HttpError(403, 'You do not have access to this');
+  return user;
+}
+
+/** WHERE clause for READING: a coordinator's own rows; whoever sees everything gets no filter. What someone may change is checked separately. */
 export function ownedBy(user: AuthUser, column: PgColumn) {
-  return user.role === 'super_admin' ? undefined : eq(column, user.coordinatorId!);
+  return seesAll(user) ? undefined : eq(column, user.coordinatorId!);
 }
 
 // ---------- audit & settings ----------

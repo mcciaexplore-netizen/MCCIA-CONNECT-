@@ -13,7 +13,7 @@ interface Result {
   workshops: number; // new workshops the file's Workshop IDs created
 }
 const KEYS: Record<Section, string> = {
-  calls: 'One row per person, with at least a Name, a Company or a Phone; Email, Designation, Purpose, Coordinator (who calls them, by name or email) and Notes are optional. The same Name + Phone as one already here updates it; every other row is added.',
+  calls: 'One row per person, with at least a Name, a Company or a Phone; Email, Designation, Purpose, Coordinator (who calls them, by name or email; a new row without one goes to whoever is set to Calling only) and Notes are optional. The same Name + Phone as one already here updates it; every other row is added.',
   applets: 'A row with the same Company + Applet Name as one already here updates it; every other row is added.',
   participants: 'One row per participant: Name, Email, Phone, Member / Non Member, Membership ID (members), Attendance (Present / Not Present). Everyone joins this workshop. The same person (name with phone, else email) already here is updated; everyone else is added.',
   workshops: 'One row per participant, in the columns of your workshop sheet. A Workshop ID that is not here yet creates that workshop. The same person (name with phone, else email) in the same workshop is updated; everyone else is added.',

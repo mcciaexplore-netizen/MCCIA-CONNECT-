@@ -16,7 +16,7 @@ const asked = new Set<string>(); // tickets already asked about since this page 
  * once when the ticket is opened, and the button asks again on request (the recording appears a few minutes after the meeting ends).
  */
 export default function RecordingLink({ ticketId, booking }: { ticketId: string; booking: Booking }) {
-  const { mutate } = useData();
+  const { callingOnly, mutate } = useData();
   const [working, setWorking] = useState(false);
 
   const check = async (force: boolean) => {
@@ -27,7 +27,7 @@ export default function RecordingLink({ ticketId, booking }: { ticketId: string;
     else if (force) toast(result?.problem ?? 'Fireflies has no recording of this session yet. Try again in a few minutes.');
   };
 
-  const wanted = recordingWanted(booking, true);
+  const wanted = !callingOnly && recordingWanted(booking, true); // asking saves what it finds, which is a change
   useEffect(() => {
     if (!wanted || asked.has(ticketId)) return;
     asked.add(ticketId);
@@ -39,7 +39,7 @@ export default function RecordingLink({ ticketId, booking }: { ticketId: string;
   return (
     <span className="flex flex-wrap items-center gap-2">
       <span className="text-ink-3">Not available yet</span>
-      <button className="btn mt-0.5" disabled={working} onClick={() => check(true)}>{working ? 'Checking…' : 'Check Fireflies'}</button>
+      {!callingOnly && <button className="btn mt-0.5" disabled={working} onClick={() => check(true)}>{working ? 'Checking…' : 'Check Fireflies'}</button>}
     </span>
   );
 }

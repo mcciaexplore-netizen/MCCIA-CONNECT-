@@ -44,7 +44,7 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
           {role === 'super_admin' && <div>
             <label className="label" htmlFor="contact-coordinator">Coordinator who calls</label>
             <select id="contact-coordinator" className="input" value={coordinatorId} onChange={(e) => setCoordinatorId(e.target.value)}>
-              <option value="">Unassigned (only admins see it)</option>
+              <option value="">{!contact && active.some((c) => c.callingOnly) ? `Automatic (${active.filter((c) => c.callingOnly).map((c) => c.name).join(' / ')})` : 'Unassigned (only admins see it)'}</option>
               {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>}

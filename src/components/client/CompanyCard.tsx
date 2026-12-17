@@ -42,6 +42,7 @@ function EditCompany({ company, members, onClose }: { company: CompanyRow; membe
 
 /** The company's own details (read from its first contact: the contacts share them) with an Edit button. */
 export default function CompanyCard({ company, members }: { company: CompanyRow; members: Client[] }) {
+  const { callingOnly } = useData();
   const [editing, setEditing] = useState(false);
   const first = members[0];
   const fields = CLIENT_FIELDS.filter((f) => f.key !== 'companyName' && KEYS.includes(f.key as (typeof KEYS)[number]) && (f.key !== 'membershipId' || first?.isMember));
@@ -50,7 +51,7 @@ export default function CompanyCard({ company, members }: { company: CompanyRow;
     <section className="card mb-6">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-semibold">Company details</h2>
-        <button className="btn px-2 py-1 text-xs" onClick={() => setEditing(true)}><Icon name="pencil" /> Edit company</button>
+        {!callingOnly && <button className="btn px-2 py-1 text-xs" onClick={() => setEditing(true)}><Icon name="pencil" /> Edit company</button>}
       </div>
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {fields.map(({ key, label }) => (

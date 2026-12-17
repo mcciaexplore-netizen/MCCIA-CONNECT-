@@ -1,6 +1,6 @@
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useData } from '../../context/DataContext';
-import { activeSection, NAV } from '../../lib/nav';
+import { activeSection, navFor } from '../../lib/nav';
 import { cn } from '../../lib/utils';
 import Icon from '../ui/Icon';
 
@@ -10,12 +10,13 @@ interface Props {
 }
 
 export default function Sidebar({ open, onClose }: Props) {
-  const { role, signOut } = useData();
+  const { role, callingOnly, signOut } = useData();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   if (!role) return null;
 
-  const active = activeSection(role, pathname);
+  const nav = navFor(role, callingOnly);
+  const active = activeSection(nav, pathname);
 
   return (
     <>
@@ -23,7 +24,7 @@ export default function Sidebar({ open, onClose }: Props) {
       <aside className={cn('fixed inset-y-0 left-0 z-40 flex shrink-0 transition-transform md:static md:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')} style={{ background: 'var(--bg-sidebar)' }}>
         {/* icon bar: one icon per section (the gradient is on the whole sidebar) */}
         <div className="flex flex-col items-center gap-1 border-r border-white/15 py-2" style={{ width: 'var(--sidebar-width)' }}>
-          {NAV[role].map((section) => (
+          {nav.map((section) => (
             <button
               key={section.title}
               title={section.title}

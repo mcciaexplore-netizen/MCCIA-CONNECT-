@@ -7,12 +7,13 @@ import CallBadge from './CallBadge';
 interface Props {
   contacts: CallContact[];
   isDue: (contact: CallContact) => boolean;
+  mayCall: (contact: CallContact) => boolean;
   onOpen: (contact: CallContact) => void;
 }
 
 /** The calling list as cards: the number large, how it stands, the last comment, and the buttons. */
-export default function CallCards({ contacts, isDue, onOpen }: Props) {
-  const { role, getCoordinator } = useData();
+export default function CallCards({ contacts, isDue, mayCall, onOpen }: Props) {
+  const { seesAll, getCoordinator } = useData();
   return (
     <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {contacts.map((c) => (
@@ -33,9 +34,9 @@ export default function CallCards({ contacts, isDue, onOpen }: Props) {
           <p className="text-xs text-ink-3">
             {c.callCount} call{c.callCount === 1 ? '' : 's'}
             {c.followUpOn && <span className={cn(isDue(c) && 'font-medium text-danger')}> · Follow up {formatDate(`${c.followUpOn}T12:00:00Z`)}</span>}
-            {role === 'super_admin' && ` · ${getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}`}
+            {seesAll && ` · ${getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}`}
           </p>
-          <div className="mt-auto"><CallActions contact={c} onComment={() => onOpen(c)} /></div>
+          {mayCall(c) && <div className="mt-auto"><CallActions contact={c} onComment={() => onOpen(c)} /></div>}
         </li>
       ))}
     </ul>

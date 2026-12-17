@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { usePageData, useData } from '../../context/DataContext';
 import DetailsStep from '../../components/booking/DetailsStep';
 import DataState from '../../components/ui/DataState';
@@ -18,7 +18,7 @@ const MAX_MATCHES = 6;
  * A coordinator uses it too: they are suggested themselves when they are free at that time, and can give the session to any colleague who is.
  */
 export default function CreateBooking() {
-  const { clients, coordinators, coordinator: self, role, modules, settings, mutate } = useData();
+  const { clients, coordinators, coordinator: self, user, role, callingOnly, base, modules, settings, mutate } = useData();
   const isCoordinator = role === 'coordinator';
   const page = usePageData('clients');
   const navigate = useNavigate();
@@ -54,13 +54,13 @@ export default function CreateBooking() {
   const existing = clients.find((c) => c.id === existingId);
   const client = existing ? toClientInput(existing) : fresh;
   const module = modules.find((m) => m.id === moduleId);
-  const active = coordinators.filter((c) => c.isActive);
-  // The client's own coordinator is suggested; a booking still needs one chosen. A coordinator is suggested themselves, when free.
-  const coordinatorId = isCoordinator ? (picked ?? free?.find((c) => c.id === self?.id)?.id ?? '') : (picked ?? active.find((c) => c.id === existing?.assignedCoordinatorId)?.id ?? '');
+  const active = coordinators.filter((c) => c.isActive && !c.callingOnly);
+  // The client's own coordinator is suggested; a booking still needs one chosen. A coordinator is suggested themselves, when free (one who only calls: the client's own coordinator).
+  const coordinatorId = isCoordinator ? (picked ?? free?.find((c) => c.id === (callingOnly ? existing?.assignedCoordinatorId : self?.id))?.id ?? '') : (picked ?? active.find((c) => c.id === existing?.assignedCoordinatorId)?.id ?? '');
 
   const isFree = (id: string) => free === null || free.some((c) => c.id === id);
   const people = isCoordinator ? (free ?? []) : active; // a coordinator is only told who is free; admins see everyone, the busy ones grayed out
-  const selfBusy = isCoordinator && !!self && !isFree(self.id);
+  const selfBusy = isCoordinator && !callingOnly && !!self && !isFree(self.id);
 
   // The moment a slot (and module) is chosen, find out who is actually free then.
   useEffect(() => {
@@ -107,7 +107,7 @@ export default function CreateBooking() {
     setSubmitting(true);
     const result = await mutate<BookingResult>('/api/bookings', 'POST', { moduleId, startsAt, mode, coordinatorId, client, answers, callContactId: contact?.id }, 'Booking created');
     // A session given to a colleague is their ticket, so a coordinator goes back to their own list instead.
-    if (result) return navigate(isCoordinator && coordinatorId !== self?.id ? `/coordinator/${contact ? 'calling' : 'tickets'}` : `${isCoordinator ? '/coordinator' : '/admin'}/tickets/${result.ticketId}`);
+    if (result) return navigate(isCoordinator && !callingOnly && coordinatorId !== self?.id ? `${base}/${contact ? 'calling' : 'tickets'}` : `${base}/tickets/${result.ticketId}`);
     // The time may have just been taken, so show a fresh list.
     setStartsAt('');
     setFree(null);
@@ -119,6 +119,7 @@ export default function CreateBooking() {
 
   const back = (to: number) => <button className="btn h-11" onClick={() => setStep(to)}>Back</button>;
 
+  if (callingOnly && (!contact || contact.coordinatorId !== user?.coordinatorId)) return <Navigate to={`${base}/calling`} replace />; // somebody who only calls books from their own contacts
   if (page.loading || page.error) return <DataState {...page}>{null}</DataState>;
 
   return (
@@ -126,7 +127,7 @@ export default function CreateBooking() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Create booking</h1>
-          <p className="page-sub">{client.personName ? `Booking a session for ${client.personName}${client.companyName ? ` (${client.companyName})` : ''}.` : 'Book a session for a client.'} They receive the same confirmation email.{isCoordinator && ' Take it yourself, or give it to a colleague who is free.'}</p>
+          <p className="page-sub">{client.personName ? `Booking a session for ${client.personName}${client.companyName ? ` (${client.companyName})` : ''}.` : 'Book a session for a client.'} They receive the same confirmation email.{isCoordinator && (callingOnly ? ' Choose a coordinator who is free.' : ' Take it yourself, or give it to a colleague who is free.')}</p>
         </div>
       </div>
 
@@ -172,7 +173,7 @@ export default function CreateBooking() {
                 </li>
               ))}
             </ul>
-            {back(1)}
+            {!callingOnly && back(1)}
           </div>
         )}
 

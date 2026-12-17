@@ -14,7 +14,7 @@ const dash = <span className="text-ink-3">—</span>;
 
 /** The companies that have their applet completed and deployed, kept by hand by the admins. */
 export default function Applets() {
-  const { applets, mutate } = useData();
+  const { applets, callingOnly, mutate } = useData();
   const page = usePageData('applets');
   const [search, setSearch] = useState('');
   const [pageNo, setPageNo] = useState(1);
@@ -52,12 +52,12 @@ export default function Applets() {
           <p className="page-sub">Companies whose applet is completed and deployed.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <SectionExcel
+          {!callingOnly && <SectionExcel
             section="applets"
             noun="applets"
             pdf={() => ({ title: 'Applets', subtitle: query ? `Search: ${search.trim()}` : 'Deployed applets', headers: ['Company', 'Membership', 'Membership ID', 'Contact', 'Phone', 'Email', 'Applet', 'Case study done', 'Live link', 'Deployed on', 'Notes'], rows: rows.map((a) => [a.companyName, a.membership, a.membershipNo, a.contactName, a.phone, a.email, a.appletName, a.caseStudy, a.liveLink, a.deployedOn && formatDate(`${a.deployedOn}T12:00:00Z`), a.notes]) })}
-          />
-          <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add applet</button>
+          />}
+          {!callingOnly && <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add applet</button>}
         </div>
       </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
@@ -66,9 +66,9 @@ export default function Applets() {
         <StatCard icon="check" label="Members" value={applets.filter((a) => a.membership?.trim().toLowerCase() === 'member').length} />
       </div>
       <input className="input mb-4 max-w-xs" placeholder="Search company, contact, applet…" value={search} onChange={(e) => { setSearch(e.target.value); setPageNo(1); }} />
-      <DataTable columns={columns} data={shown} rowKey={(a) => a.id} onRowClick={setViewing} onEdit={setEditing} onDelete={remove} empty="No applets added yet." emptyIcon="package" emptyAction={applets.length ? undefined : { label: '+ Add applet', onClick: () => setEditing('new') }} />
+      <DataTable columns={columns} data={shown} rowKey={(a) => a.id} onRowClick={setViewing} onEdit={callingOnly ? undefined : setEditing} onDelete={callingOnly ? undefined : remove} empty="No applets added yet." emptyIcon="package" emptyAction={applets.length || callingOnly ? undefined : { label: '+ Add applet', onClick: () => setEditing('new') }} />
       <Pager total={rows.length} page={pageNo} onPage={setPageNo} />
-      {viewing && <AppletDetail applet={applets.find((x) => x.id === viewing.id) ?? viewing} onClose={() => setViewing(null)} onEdit={() => { setEditing(applets.find((x) => x.id === viewing.id) ?? viewing); setViewing(null); }} />}
+      {viewing && <AppletDetail applet={applets.find((x) => x.id === viewing.id) ?? viewing} onClose={() => setViewing(null)} onEdit={callingOnly ? undefined : () => { setEditing(applets.find((x) => x.id === viewing.id) ?? viewing); setViewing(null); }} />}
       {editing && <AppletForm applet={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );

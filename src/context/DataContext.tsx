@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application
 /** Loaded for everyone as soon as they sign in. */
 interface Base {
   modules: Module[];
-  coordinators: Coordinator[]; // admins get everyone, a coordinator only themselves
+  coordinators: Coordinator[]; // whoever sees everything gets everyone, a coordinator only themselves
   settings: AppSettings; // everything for admins; coordinators get the studio name, venue and time zone (the rest are defaults)
 }
 
@@ -93,6 +93,7 @@ export interface Me {
   coordinatorId: string | null;
   name: string;
   email: string;
+  callingOnly: boolean; // a coordinator who only calls: sees everything, changes only their own contacts
 }
 
 interface DataContextValue extends Base, Records {
@@ -100,6 +101,8 @@ interface DataContextValue extends Base, Records {
   authLoading: boolean;
   user: Me | null;
   role: Role | null;
+  callingOnly: boolean; // view only, except their own contacts on the Calling page (the server enforces it)
+  seesAll: boolean; // an admin, or somebody who only calls: the admin screens, with everybody's records
   coordinator: Coordinator | null; // the signed-in coordinator's own record (null for admins)
   base: '/admin' | '/coordinator';
   signIn: (email: string, password: string) => Promise<void>;
@@ -162,6 +165,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   loaded.current = { baseReady, records };
 
   const role = user?.role ?? null;
+  const callingOnly = user?.callingOnly ?? false;
+  const seesAll = role === 'super_admin' || callingOnly;
 
   // ---------- auth ----------
   // The session is an httpOnly cookie, so the browser asks the server who it belongs to. If they were signed in last time, their
@@ -405,8 +410,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       authLoading,
       user,
       role,
-      coordinator: role === 'coordinator' ? (base.coordinators[0] ?? null) : null,
-      base: role === 'coordinator' ? '/coordinator' : '/admin',
+      callingOnly,
+      seesAll,
+      coordinator: base.coordinators.find((c) => c.id === user?.coordinatorId) ?? null,
+      base: role && !seesAll ? '/coordinator' : '/admin',
       signIn,
       signOut,
       sessions: maps.sessions,
@@ -423,7 +430,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       baseReady,
       error,
     }),
-    [base, tickets, clients, bookings, records, authLoading, user, role, signIn, signOut, maps, refresh, get, mutate, exportExcel, want, baseReady, error],
+    [base, tickets, clients, bookings, records, authLoading, user, role, callingOnly, seesAll, signIn, signOut, maps, refresh, get, mutate, exportExcel, want, baseReady, error],
   );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

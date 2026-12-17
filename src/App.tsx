@@ -1,7 +1,8 @@
 import { Suspense, useEffect } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'react-hot-toast';
 import { useData } from './context/DataContext';
+import { callingMayOpen } from './lib/nav';
 import { homeFor, usePublicSettings } from './lib/utils';
 import type { Role } from './types';
 import Layout from './components/layout/Layout';
@@ -16,21 +17,23 @@ import Login from './pages/Login';
 
 /** Needs a signed-in user with the given role; anyone else is sent to login or to their own home. */
 function ProtectedRoute({ role }: { role: Role }) {
-  const { authLoading, role: current } = useData();
+  const { authLoading, role: current, callingOnly } = useData();
+  const { pathname } = useLocation();
+  const area = callingOnly ? 'super_admin' : current; // somebody who only calls uses the admin screens, view only
   useEffect(() => {
-    if (current === role) preload(role); // the rest of their screens, fetched quietly while the first one shows
-  }, [current, role]);
+    if (area === role) preload(role); // the rest of their screens, fetched quietly while the first one shows
+  }, [area, role]);
   if (authLoading) return <p className="p-8 text-slate-500">Loading…</p>;
   if (!current) return <Navigate to="/login" replace />;
-  if (current !== role) return <Navigate to={homeFor(current)} replace />;
+  if (area !== role || (callingOnly && !callingMayOpen(pathname))) return <Navigate to={homeFor(current, callingOnly)} replace />;
   return <Layout />;
 }
 
 /** / : signed-in staff go to their own dashboard, everyone else sees the landing page. */
 function Home() {
-  const { authLoading, role } = useData();
+  const { authLoading, role, callingOnly } = useData();
   if (authLoading) return null;
-  return role ? <Navigate to={homeFor(role)} replace /> : <Landing />;
+  return role ? <Navigate to={homeFor(role, callingOnly)} replace /> : <Landing />;
 }
 
 export default function App() {
@@ -62,6 +65,7 @@ export default function App() {
           <Route path="slot-manager" element={<SlotManager />} />
           <Route path="audit-logs" element={<AuditLogs />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="account" element={<MyAccount />} />
           <Route path="applications" element={<Applications />} />
           <Route path="applets" element={<Applets />} />
           <Route path="workshops" element={<Workshops />} />

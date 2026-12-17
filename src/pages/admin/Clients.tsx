@@ -14,7 +14,7 @@ import { confirmDeleteClient, confirmDeleteClients, formatDate } from '../../lib
 import { BLANK_CLIENT, type Client } from '../../types';
 
 export default function Clients() {
-  const { clients, tickets, getCoordinator, mutate } = useData();
+  const { clients, tickets, getCoordinator, callingOnly, mutate } = useData();
   const page = usePageData('clients', 'tickets');
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -89,7 +89,7 @@ export default function Clients() {
           <h1 className="page-title">Clients</h1>
           <p className="page-sub">{clients.length} clients</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : 'Add client'}</button>
+        {!callingOnly && <button className="btn btn-primary" onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : 'Add client'}</button>}
       </div>
 
       {adding && (
@@ -107,7 +107,7 @@ export default function Clients() {
         </SelectionBar>
       )}
 
-      <DataTable key={bulk.tableKey} selectable onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/clients/${c.id}`)} onEdit={setEditing} onDelete={remove} empty="No clients found." emptyIcon="users" emptyAction={clients.length === 0 ? { label: 'Add client', onClick: () => setAdding(true) } : query ? { label: 'Clear search', onClick: () => setSearch('') } : undefined} />
+      <DataTable key={bulk.tableKey} selectable={!callingOnly} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/clients/${c.id}`)} onEdit={callingOnly ? undefined : setEditing} onDelete={callingOnly ? undefined : remove} empty="No clients found." emptyIcon="users" emptyAction={clients.length === 0 && !callingOnly ? { label: 'Add client', onClick: () => setAdding(true) } : query ? { label: 'Clear search', onClick: () => setSearch('') } : undefined} />
       <Pager total={rows.length} page={pageNo} onPage={(next) => { setPageNo(next); bulk.clear(); }} />
       {editing && <EditClient key={editing.id} client={clients.find((c) => c.id === editing.id) ?? editing} onClose={() => setEditing(undefined)} />}
     </div>

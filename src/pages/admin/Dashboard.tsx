@@ -44,7 +44,7 @@ function Alert({ tone, children, action, onAction }: { tone: 'red' | 'amber'; ch
 
 /** The studio at a glance. Everything is computed here from the sessions and tickets already loaded (no separate stats request). */
 export default function Dashboard() {
-  const { tickets, modules, sessions, getClient, getModule, getCoordinator } = useData();
+  const { tickets, modules, sessions, getClient, getModule, getCoordinator, callingOnly } = useData();
   const page = usePageData('tickets', 'bookings', 'clients', 'notifications');
   const navigate = useNavigate();
 
@@ -88,12 +88,12 @@ export default function Dashboard() {
     <div>
       <div className="page-header">
         <h1 className="page-title">Dashboard</h1>
-        <button className="btn btn-primary" onClick={() => navigate('/admin/create-booking')}>+ Create Booking</button>
+        {!callingOnly && <button className="btn btn-primary" onClick={() => navigate('/admin/create-booking')}>+ Create Booking</button>}
       </div>
 
       <AdminNotices />
       {unassigned > 0 && (
-        <Alert tone="red" action="Assign Now" onAction={() => navigate('/admin/tickets?coordinator=none')}>
+        <Alert tone="red" action={callingOnly ? 'View' : 'Assign Now'} onAction={() => navigate('/admin/tickets?coordinator=none')}>
           {unassigned} ticket{unassigned === 1 ? '' : 's'} unassigned
         </Alert>
       )}
@@ -157,7 +157,7 @@ export default function Dashboard() {
       </div>
 
       <h2 className="mb-2 mt-6 text-[11px] font-semibold uppercase tracking-wide text-ink-2">Today's Schedule</h2>
-      <DataTable columns={scheduleColumns} data={today} rowKey={(s) => s.booking.id} empty="No sessions today" emptyAction={{ label: '+ Create Booking', onClick: () => navigate('/admin/create-booking') }} />
+      <DataTable columns={scheduleColumns} data={today} rowKey={(s) => s.booking.id} empty="No sessions today" emptyAction={callingOnly ? undefined : { label: '+ Create Booking', onClick: () => navigate('/admin/create-booking') }} />
     </div>
   );
 }
