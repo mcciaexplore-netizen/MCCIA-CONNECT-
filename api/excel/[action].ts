@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { audit, db, handler, HttpError, loadPostQuestions, loadSettings, needString, optString, readBody, requireUser, UUID } from '../_lib.js';
+import { importCalls } from '../_call_import.js';
 import { count, studioDate } from '../_availability.js';
 import { exportAuditExcel, exportFilteredExcel, importTemplate, readUpload } from '../_excel_file.js';
 import { EXCEL_SECTIONS, exportFormResponses, exportSection, importSection, sectionTemplate, type ExcelSection } from '../_section_excel.js';
@@ -109,6 +110,8 @@ const importer = handler({
     const body = await readBody(req);
     // { section, name, file (base64) }: an Applets or Workshops file, checked and saved in one go -> { added, updated, errors }.
     const section = sectionParam(body.section);
+    // { section: 'calls', cardId, name, file, tabs?, save? }: people to call, from a sheet in any layout -> what was found, or added (CallImportReport).
+    if (section === 'calls') return await importCalls(user, { cardId: body.cardId, file: needString(body.file, 'File'), fileName: needString(body.name, 'File name'), choices: body.tabs, save: body.save === true });
     if (section) return await importSection(section, user, needString(body.file, 'File'), needString(body.name, 'File name'), typeof body.workshopId === 'string' && UUID.test(body.workshopId) ? body.workshopId : undefined);
     const module = await moduleOf(body.module);
     const postQuestionsOf = await loadPostQuestions();

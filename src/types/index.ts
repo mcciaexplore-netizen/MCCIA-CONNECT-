@@ -1,5 +1,5 @@
 import type { InferSelectModel } from 'drizzle-orm';
-import type { adminNotifications, applets, applications, auditLogs, bookings, callContacts, callLogs, clients, companies, coordinators, customForms, formResponses, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
+import type { adminNotifications, applets, applications, auditLogs, bookings, callCards, callContacts, callLogs, clients, companies, coordinators, customForms, formResponses, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
 
 // ---------- constants shared by the browser and the API ----------
 
@@ -69,6 +69,11 @@ export const CALL_COMMENT_OPTIONAL: readonly CallOutcome[] = ['no_answer', 'not_
 export const CALL_PURPOSES = ['Business Development', 'Research', 'Networking', 'Finding Suppliers', 'Educational Purpose'] as const;
 /** A contact's numbers, one by one ("7350421076 / 8600810768" is two). */
 export const phonesOf = (phone: string) => phone.split(/[/;,]/).map((p) => p.trim()).filter(Boolean);
+/** A number as it is kept: a mobile as its 10 digits, anything else (a landline with its 0, a foreign number) as typed. */
+export const callNumber = (phone: string) => {
+  const digits = normalizePhone(phone);
+  return digits && /^[6-9]/.test(digits) ? digits : phone;
+};
 /** Which contact it is, in a message or the audit log: their name, else their company, else their number. (The page itself leaves a missing name blank.) */
 export const contactTitle = (c: { personName: string; companyName: string | null; phone: string }) => c.personName || c.companyName || c.phone;
 export const MAX_CALL_COMMENT = 2000;
@@ -430,6 +435,7 @@ export type Application = Wire<InferSelectModel<typeof applications>>;
 export type Workshop = Wire<InferSelectModel<typeof workshops>>;
 export type Participant = Wire<InferSelectModel<typeof workshopParticipants>>;
 export type Applet = Wire<InferSelectModel<typeof applets>>;
+export type CallCard = Wire<InferSelectModel<typeof callCards>>;
 export type CallContact = Wire<InferSelectModel<typeof callContacts>>;
 export type CallLog = Wire<InferSelectModel<typeof callLogs>>;
 /** A form built from scratch in the Form builder, with how many answers it has had (GET /api/forms). */
@@ -622,6 +628,29 @@ export const IMPORT_MAX_ROWS = 1500;
 export const IMPORT_CHUNK = 100;
 /** How many Meet links one request creates (each is a call to Google that takes a few seconds). */
 export const MEET_CHUNK = 5;
+
+/** Which columns of a sheet (0 = A) hold each field of a person to call: several phone columns are all kept, several name columns are joined. */
+export type CallImportColumns = Record<'personName' | 'phone' | 'email' | 'companyName', number[]>;
+export type CallImportPerson = Record<keyof CallImportColumns, string>;
+export interface CallImportTab {
+  name: string;
+  include: boolean;
+  headers: string[];
+  columns: CallImportColumns;
+  found: number;
+  sample: CallImportPerson[]; // the first few
+  skippedCount: number;
+  skipped: { row: number; reason: string }[]; // the first ones only
+}
+/** What reading a file for a card of the Calling page found (POST /api/excel/import, section "calls"); after the import, what was added. */
+export interface CallImportReport {
+  tabs: CallImportTab[];
+  ready: number; // people to add (or just added)
+  duplicates: number; // already in this card, or in the file twice
+  elsewhere: number; // of the ready ones: the number is also on the list outside this card
+  noPhone: number;
+  noName: number;
+}
 
 /** An admin login, as Settings > Team lists it (GET /api/auth/users). */
 export interface AdminUser {

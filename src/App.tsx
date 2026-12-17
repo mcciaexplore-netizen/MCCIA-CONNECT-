@@ -72,6 +72,7 @@ export default function App() {
           <Route path="workshops/:workshopId" element={<WorkshopDetail />} />
           <Route path="predev-briefs" element={<PreDevBriefs />} />
           <Route path="calling" element={<Calling />} />
+          <Route path="calling/:cardId" element={<Calling />} />
         </Route>
 
         <Route path="/coordinator" element={<ProtectedRoute role="coordinator" />}>
@@ -87,6 +88,7 @@ export default function App() {
           <Route path="applications" element={<Applications />} />
           <Route path="predev-briefs" element={<PreDevBriefs />} />
           <Route path="calling" element={<Calling />} />
+          <Route path="calling/:cardId" element={<Calling />} />
         </Route>
 
         <Route path="/book/:moduleSlug" element={<BookingPage />} />

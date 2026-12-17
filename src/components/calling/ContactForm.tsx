@@ -8,11 +8,12 @@ const numbers = (phone: string) => phonesOf(phone).map((p) => normalizePhone(p) 
 const same = (a: string, b: string) => numbers(a).some((p) => numbers(b).includes(p));
 
 /** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (a name learned on the call, a corrected number). A number that is already on the list is pointed out, not refused: colleagues can share one. */
-export default function ContactForm({ contact, onClose }: { contact?: CallContact; onClose: () => void }) {
-  const { calls, coordinators, getCoordinator, mutate, role } = useData();
+export default function ContactForm({ contact, cardId: opened, onClose }: { contact?: CallContact; cardId?: string; onClose: () => void }) {
+  const { callCards, calls, coordinators, getCoordinator, mutate, role } = useData();
   const active = coordinators.filter((c) => c.isActive);
   const [value, setValue] = useState(() => Object.fromEntries(FIELDS.map((key) => [key, contact?.[key] ?? ''])) as Record<(typeof FIELDS)[number], string>);
   const [coordinatorId, setCoordinatorId] = useState(active.find((c) => c.id === contact?.coordinatorId)?.id ?? '');
+  const [cardId, setCardId] = useState(contact?.cardId ?? opened ?? '');
   const [saving, setSaving] = useState(false);
   const twin = value.phone.trim() ? calls.find((c) => c.id !== contact?.id && same(c.phone, value.phone)) : undefined;
   const field = (key: (typeof FIELDS)[number], label: string, props: Record<string, unknown> = {}) => (
@@ -25,7 +26,7 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const saved = await mutate('/api/calls', contact ? 'PATCH' : 'POST', { ...value, coordinatorId, id: contact?.id }, contact ? 'Contact saved' : 'Contact added');
+    const saved = await mutate('/api/calls', contact ? 'PATCH' : 'POST', { ...value, cardId, coordinatorId, id: contact?.id }, contact ? 'Contact saved' : 'Contact added');
     setSaving(false);
     if (saved) onClose();
   };
@@ -41,6 +42,13 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
           {field('jobTitle', 'Designation')}
           {field('purpose', 'Purpose', { list: 'contact-purposes', placeholder: 'What are they interested in?' })}
           <datalist id="contact-purposes">{CALL_PURPOSES.map((p) => <option key={p} value={p} />)}</datalist>
+          <div>
+            <label className="label" htmlFor="contact-card">Card</label>
+            <select id="contact-card" className="input" value={cardId} onChange={(e) => setCardId(e.target.value)}>
+              <option value="">No card</option>
+              {callCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
           {role === 'super_admin' && <div>
             <label className="label" htmlFor="contact-coordinator">Coordinator who calls</label>
             <select id="contact-coordinator" className="input" value={coordinatorId} onChange={(e) => setCoordinatorId(e.target.value)}>
