@@ -370,6 +370,8 @@ export const callContacts = pgTable('call_contacts', {
   phone: text('phone').notNull(), // 10 digits when it is an Indian number, otherwise as typed; several with ' / ' between them; '' when not known
   email: text('email'),
   jobTitle: text('job_title'),
+  applicationName: text('application_name'), // the application they are interested in, one of the Applications page's or any other
+  applicationLink: text('application_link'),
   purpose: text('purpose'), // what they are interested in: Business Development, Research ...
   notes: text('notes'),
   coordinatorId: uuid('coordinator_id').references(() => coordinators.id), // null = nobody's yet (only admins see it)

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useData } from '../../context/DataContext';
+import ApplicationName from './ApplicationName';
 import BulkAssign from './BulkAssign';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
@@ -33,6 +34,7 @@ export default function CallList({ cardId }: { cardId: string }) {
   const [status, setStatus] = useState<CallStatus | 'due' | ''>('');
   const [caller, setCaller] = useState(callingOnly ? (user?.coordinatorId ?? '') : ''); // '' = everyone, 'none' = unassigned; somebody who only calls starts with their own
   const [purpose, setPurpose] = useState('');
+  const [application, setApplication] = useState(''); // '' = all, 'none' = not noted yet
   const [pageNo, setPageNo] = useState(1);
   const [openId, setOpenId] = useState('');
   const [assigning, setAssigning] = useState(false);
@@ -44,12 +46,13 @@ export default function CallList({ cardId }: { cardId: string }) {
   const rank = (c: CallContact) => (isDue(c) ? 0 : ORDER[c.status]);
   const query = search.trim().toLowerCase();
   const rows = calls
-    .filter((c) => (!status || (status === 'due' ? isDue(c) : c.status === status)) && (!caller || (c.coordinatorId ?? 'none') === caller) && (!purpose || c.purpose === purpose))
-    .filter((c) => !query || `${c.personName} ${c.companyName ?? ''} ${c.phone} ${c.email ?? ''} ${c.purpose ?? ''} ${c.notes ?? ''} ${c.lastComment ?? ''}`.toLowerCase().includes(query))
+    .filter((c) => (!status || (status === 'due' ? isDue(c) : c.status === status)) && (!caller || (c.coordinatorId ?? 'none') === caller) && (!purpose || c.purpose === purpose) && (!application || (c.applicationName ?? 'none') === application))
+    .filter((c) => !query || `${c.personName} ${c.companyName ?? ''} ${c.phone} ${c.email ?? ''} ${c.purpose ?? ''} ${c.applicationName ?? ''} ${c.notes ?? ''} ${c.lastComment ?? ''}`.toLowerCase().includes(query))
     .sort((a, b) => rank(a) - rank(b));
   const { rows: shown } = pageOf(rows, pageNo);
   const bulk = useBulk(rows, shown);
   const purposes = [...new Set(calls.flatMap((c) => c.purpose ?? []))].sort();
+  const applicationNames = [...new Set(calls.flatMap((c) => c.applicationName ?? []))].sort();
   const opened = calls.find((c) => c.id === openId);
   const mayCall = (c: CallContact) => !callingOnly || c.coordinatorId === user?.coordinatorId; // they see everyone's numbers, and call their own
   const counted = callingOnly && caller ? calls.filter((c) => (c.coordinatorId ?? 'none') === caller) : calls;
@@ -65,6 +68,7 @@ export default function CallList({ cardId }: { cardId: string }) {
     { header: 'Name', cell: (c) => (<span className="font-medium">{c.personName}</span>) },
     { header: 'Company', cell: (c) => c.companyName || dash },
     { header: 'Phone', cell: (c) => (c.phone ? <span className="font-medium">{c.phone}</span> : <span className="text-ink-3">No number</span>) },
+    { header: 'Interested in', cell: (c) => (c.applicationName ? <ApplicationName contact={c} /> : mayCall(c) ? <button type="button" className="whitespace-nowrap text-primary hover:underline" onClick={(e) => { e.stopPropagation(); setEditing(c); }}>+ Application</button> : dash) },
     { header: 'Purpose', cell: (c) => c.purpose || dash },
     ...(cardId === 'all' ? [{ header: 'Card', cell: (c: CallContact) => callCards.find((k) => k.id === c.cardId)?.name ?? dash }] : []),
     { header: 'Status', cell: (c) => <CallBadge status={c.status} /> },
@@ -109,6 +113,11 @@ export default function CallList({ cardId }: { cardId: string }) {
         <select className="input w-auto max-w-56" aria-label="Purpose" value={purpose} onChange={(e) => show(() => setPurpose(e.target.value))}>
           <option value="">All purposes</option>
           {purposes.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <select className="input w-auto max-w-56" aria-label="Application" value={application} onChange={(e) => show(() => setApplication(e.target.value))}>
+          <option value="">All applications</option>
+          <option value="none">No application yet</option>
+          {applicationNames.map((a) => <option key={a}>{a}</option>)}
         </select>
         {seesAll && (
           <select className="input w-auto" aria-label="Coordinator" value={caller} onChange={(e) => show(() => setCaller(e.target.value))}>

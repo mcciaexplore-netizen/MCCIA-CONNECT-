@@ -310,7 +310,12 @@ export const contactValues = (body: Record<string, unknown>) => {
   const phones = phonesOf(optString(body.phone));
   for (const phone of phones) if (phone.replace(/\D/g, '').length < 6) throw new HttpError(400, `Phone "${phone}" is not a phone number`);
   if (!phones.length && !optString(body.personName) && !optString(body.companyName)) throw new HttpError(400, 'Enter a name, a company or a phone number');
+  const applicationName = optString(body.applicationName) || null;
+  const applicationLink = link(body.applicationLink, 'Application link', false);
+  if (applicationLink && !applicationName) throw new HttpError(400, 'Enter the name of the application too');
   return {
+    applicationName,
+    applicationLink,
     companyName: optString(body.companyName) || null,
     personName: optString(body.personName),
     phone: phones.map(callNumber).join(' / '),

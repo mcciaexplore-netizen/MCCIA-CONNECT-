@@ -51,14 +51,15 @@ const looksLikeName = (cell: string) => {
 
 // ---------- which column is which ----------
 
-type Kind = 'email' | 'phone' | 'company' | 'person' | 'name' | 'first' | 'middle' | 'last' | 'jobTitle' | 'purpose' | 'notes' | 'coordinator' | 'other';
+type Kind = 'email' | 'phone' | 'company' | 'person' | 'name' | 'first' | 'middle' | 'last' | 'jobTitle' | 'purpose' | 'application' | 'applicationLink' | 'notes' | 'coordinator' | 'other';
 
 /** What a header says its column is, or null when it says nothing known. The order matters: "Company Email" is an email. */
 function kindOf(header: string): Kind | null {
   const h = header.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (!h || h.length > 45) return null;
   if (/coordinat|caller|assigned to/.test(h)) return 'coordinator';
-  if (/refer|father|\b(file|product|event|workshop|applet|bank|project|course|service|user) ?name\b/.test(h)) return 'other';
+  if (/\b(applets?|applications?|apps?)\b/.test(h)) return /link|url/.test(h) ? 'applicationLink' : /name|interest|require|which|^(applets?|applications?|apps?)$/.test(h) ? 'application' : 'other'; // not "Application date"
+  if (/refer|father|\b(file|product|event|workshop|bank|project|course|service|user) ?name\b/.test(h)) return 'other';
   if (/e ?mail|\bmail\b/.test(h)) return 'email';
   if (/phone|mobile|whats ?app|landline|\b(mob|cell|tel|ph)\b|\b(contact|calling|call) (no|nos|num|number|numbers)\b|^numbers?$/.test(h)) return 'phone';
   if (/first name/.test(h)) return 'first';
@@ -124,16 +125,25 @@ function readTab(name: string, table: string[][]) {
   if (!companyName.length && people.length && names.length) companyName = names.slice(0, 1); // "Name" beside "Contact Person" is the company's
   if (!companyName.length) companyName = best(columns.filter((i) => !kinds[i] && !personName.includes(i)), (c) => COMPANY_WORDS.test(c), 0.3);
 
-  return { name, headers, rows, columns: { personName, phone, email, companyName } satisfies CallImportColumns, extra: { jobTitle: called('jobTitle'), purpose: called('purpose'), notes: called('notes'), coordinator: called('coordinator') } };
+  return { name, headers, rows, columns: { personName, phone, email, companyName } satisfies CallImportColumns, extra: { jobTitle: called('jobTitle'), purpose: called('purpose'), application: called('application'), applicationLink: called('applicationLink'), notes: called('notes'), coordinator: called('coordinator') } };
 }
 type Tab = ReturnType<typeof readTab>;
 
 interface Person extends CallImportPerson {
   jobTitle: string;
   purpose: string;
+  applicationName: string;
+  applicationLink: string;
   notes: string;
   coordinator: string;
 }
+
+const WEB_ADDRESS = /(?:https?:\/\/|www\.)[^\s,;]+\.[^\s,;]+/i;
+/** The application's name and link; a link typed in the name's column counts too, and anything that is not an address is dropped. */
+const applicationOf = (name: string, link: string) => {
+  const applicationLink = (WEB_ADDRESS.exec(link) ?? WEB_ADDRESS.exec(name))?.[0] ?? '';
+  return { applicationName: name || applicationLink, applicationLink: URL.canParse(/^https?:/i.test(applicationLink) ? applicationLink : `https://${applicationLink}`) ? applicationLink : '' };
+};
 
 /** The people in a tab, and the rows that hold nobody who can be called. */
 function peopleOf(tab: Tab, columns: CallImportColumns) {
@@ -148,7 +158,7 @@ function peopleOf(tab: Tab, columns: CallImportColumns) {
     const companyName = read(columns.companyName).map(wordsIn).filter(Boolean).join(' ');
     if (!phone && !email) skipped.push({ row, reason: 'no phone number or email' });
     else if (!phone && !personName && !companyName) skipped.push({ row, reason: 'only an email, no name or number' });
-    else people.push({ personName, phone, email, companyName, jobTitle: text(tab.extra.jobTitle), purpose: text(tab.extra.purpose), coordinator: text(tab.extra.coordinator), notes: [text(tab.extra.notes), otherEmails.length && `Other email: ${otherEmails.join(', ')}`].filter(Boolean).join('\n') });
+    else people.push({ ...applicationOf(text(tab.extra.application), text(tab.extra.applicationLink)), personName, phone, email, companyName, jobTitle: text(tab.extra.jobTitle), purpose: text(tab.extra.purpose), coordinator: text(tab.extra.coordinator), notes: [text(tab.extra.notes), otherEmails.length && `Other email: ${otherEmails.join(', ')}`].filter(Boolean).join('\n') });
   }
   return { people, skipped };
 }
