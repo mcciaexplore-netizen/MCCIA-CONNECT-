@@ -6,9 +6,9 @@ import Modal from '../ui/Modal';
 const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'notes'] as const;
 const same = (a: string, b: string) => (normalizePhone(a) ?? a.trim()) === (normalizePhone(b) ?? b.trim());
 
-/** Adds a person to call, or edits one (admins). A number that is already on the list is pointed out, not refused: colleagues can share one. */
+/** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (admins). A number that is already on the list is pointed out, not refused: colleagues can share one. */
 export default function ContactForm({ contact, onClose }: { contact?: CallContact; onClose: () => void }) {
-  const { calls, coordinators, getCoordinator, mutate } = useData();
+  const { calls, coordinators, getCoordinator, mutate, role } = useData();
   const active = coordinators.filter((c) => c.isActive);
   const [value, setValue] = useState(() => Object.fromEntries(FIELDS.map((key) => [key, contact?.[key] ?? ''])) as Record<(typeof FIELDS)[number], string>);
   const [coordinatorId, setCoordinatorId] = useState(active.find((c) => c.id === contact?.coordinatorId)?.id ?? '');
@@ -38,13 +38,13 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
           {field('phone', 'Phone *', { type: 'tel', required: true })}
           {field('email', 'Email', { type: 'email' })}
           {field('jobTitle', 'Designation')}
-          <div>
+          {role === 'super_admin' && <div>
             <label className="label" htmlFor="contact-coordinator">Coordinator who calls</label>
             <select id="contact-coordinator" className="input" value={coordinatorId} onChange={(e) => setCoordinatorId(e.target.value)}>
               <option value="">Unassigned (only admins see it)</option>
               {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-          </div>
+          </div>}
         </div>
         {twin && <p className="rounded-md border border-gold bg-gold-light px-3 py-2">This number is already on the list: {twin.personName}{twin.companyName && ` (${twin.companyName})`}, {getCoordinator(twin.coordinatorId)?.name ?? 'unassigned'}.</p>}
         <div>

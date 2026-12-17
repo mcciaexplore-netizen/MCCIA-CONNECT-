@@ -21,7 +21,7 @@ const STATUSES: CallStatus[] = ['new', ...CALL_OUTCOMES];
 const ORDER: Record<CallStatus, number> = { new: 1, call_back: 2, no_answer: 2, interested: 3, booked: 4, not_interested: 5, wrong_number: 5 };
 const dash = <span className="text-ink-3">—</span>;
 
-/** The people to phone, as a list or as cards. Admins keep the list and see everyone's; a coordinator sees and calls their own. */
+/** The people to phone, as a list or as cards. Admins keep the list and see everyone's; a coordinator sees, adds and calls their own. */
 export default function Calling() {
   const { calls, coordinators, getCoordinator, role } = useData();
   const isAdmin = role === 'super_admin';
@@ -64,7 +64,7 @@ export default function Calling() {
     ...(isAdmin ? [{ header: 'Coordinator', cell: (c: CallContact) => getCoordinator(c.coordinatorId)?.name ?? <span className="text-ink-3">Unassigned</span> }] : []),
     { header: 'Actions', cell: (c) => <CallActions contact={c} onComment={() => setOpenId(c.id)} /> },
   ];
-  const empty = calls.length ? 'No contacts match these filters.' : isAdmin ? 'Nobody to call yet. Add contacts or import an Excel file.' : 'No contacts have been given to you yet.';
+  const empty = calls.length ? 'No contacts match these filters.' : isAdmin ? 'Nobody to call yet. Add contacts or import an Excel file.' : 'Nobody to call yet. Add a contact, or wait for an admin to give you some.';
 
   if (page.loading || page.error) return <DataState {...page}>{null}</DataState>;
 
@@ -75,12 +75,10 @@ export default function Calling() {
           <h1 className="page-title">Calling</h1>
           <p className="page-sub">{isAdmin ? 'Everyone to be called, and who calls them.' : 'The people for you to call.'}</p>
         </div>
-        {isAdmin && (
-          <div className="flex flex-wrap gap-2">
-            <SectionExcel section="calls" noun="contacts" />
-            <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add contact</button>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && <SectionExcel section="calls" noun="contacts" />}
+          <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add contact</button>
+        </div>
       </div>
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

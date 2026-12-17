@@ -301,7 +301,7 @@ async function formsApi(req: Request, method: Method, url: URL) {
   return { ...row, responseCount: n };
 }
 
-// ---------- Calling: admins keep the list, a coordinator sees and calls only the contacts given to them ----------
+// ---------- Calling: admins keep the list, a coordinator sees and calls only the contacts given to them or added by them ----------
 
 const MAX_CALL_IDS = 100;
 
@@ -349,9 +349,9 @@ async function recordCall(user: AuthUser, contactId: string, call: { outcome: Ca
 }
 
 /** A session was booked from the Calling page: the contact becomes Booked and points at the ticket. A booking is not counted as another call. */
-export async function markContactBooked(user: AuthUser, contactId: string, ticketId: string, ticketNumber: string, moduleName: string) {
+export async function markContactBooked(user: AuthUser, contactId: string, ticketId: string, comment: string) {
   const contact = await ownContact(user, contactId);
-  await recordCall(user, contact.id, { outcome: 'booked', comment: `Booked ${moduleName} (${ticketNumber})`, followUpOn: null }, ticketId);
+  await recordCall(user, contact.id, { outcome: 'booked', comment, followUpOn: null }, ticketId);
 }
 
 async function callsApi(req: Request, method: Method, url: URL) {
@@ -377,6 +377,15 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return row;
   }
 
+  // A new contact: an admin gives it to anyone (or nobody yet), a coordinator's own additions are theirs.
+  if (method === 'POST' && body.action === undefined) {
+    const user = await requireUser(req);
+    const caller = await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId);
+    const [row] = await db.insert(callContacts).values({ ...contactValues(body), coordinatorId: caller?.id ?? null }).returning();
+    await audit(user, 'call.added', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
+    return row;
+  }
+
   const user = await requireUser(req, 'super_admin');
   // { action: 'assign', ids, coordinatorId } and DELETE { ids }: for the rows ticked in the list.
   if (method === 'DELETE' || body.action === 'assign') {
@@ -393,14 +402,9 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return { count: moved.length };
   }
 
+  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
   const caller = await callerOf(body.coordinatorId);
   const values = { ...contactValues(body), coordinatorId: caller?.id ?? null };
-  if (method === 'POST') {
-    const [row] = await db.insert(callContacts).values(values).returning();
-    await audit(user, 'call.added', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
-    return row;
-  }
-  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
   const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, idOf(body, 'Contact'))).returning();
   if (!row) throw new HttpError(404, 'Contact not found');
   await audit(user, 'call.updated', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });

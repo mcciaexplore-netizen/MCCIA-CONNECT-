@@ -194,9 +194,9 @@ export default handler({
       const tz = settings.timezone.tz;
       const { slots } = await loadAvailability(freeModuleId, studioDate(start, tz), 1, tz, settings.closures);
       const slot = slots.find((s) => new Date(s.startsAt).getTime() === start.getTime());
-      if (!slot) return { freeIds: [] };
+      if (!slot) return { free: [] };
       const free = await freeCoordinators(start, new Date(slot.endsAt), tz);
-      return { freeIds: free.map((c) => c.id) };
+      return { free: free.map(({ id, name, color }) => ({ id, name, color })) };
     }
 
     const user = await requireUser(req);
@@ -265,12 +265,12 @@ export default handler({
     const [permanentRow] = permanentId && UUID.test(permanentId) ? await db.select().from(coordinators).where(eq(coordinators.id, permanentId)) : [];
     const permanent = permanentRow?.isActive ? permanentRow : undefined; // an inactive coordinator holds nobody
 
-    // Who takes this session. Staff choose: an admin names the coordinator, a coordinator books for themselves (any client: clients are
-    // shared, not siloed per coordinator, so this never needs the admin). On the public page the rules decide:
+    // Who takes this session. Staff choose: an admin names the coordinator; a coordinator books for themselves or for any colleague who is
+    // free then (any client: clients are shared, not siloed per coordinator, so this never needs the admin). On the public page the rules decide:
     //  1. the company's coordinator, if free then;
     //  2. if they are busy: the client is told who else is free and may book with one of them, for this session only;
     //  3. a company with no coordinator yet gets the free one whose turn it is (alphabetical, in a loop), for good.
-    const picked = user?.role === 'super_admin' && typeof body.coordinatorId === 'string' && body.coordinatorId ? body.coordinatorId : null;
+    const picked = user && typeof body.coordinatorId === 'string' && body.coordinatorId ? body.coordinatorId : null;
     if (user?.role === 'super_admin' && !picked) throw new HttpError(400, 'Choose a coordinator for this booking');
     const own = user?.role === 'coordinator' ? user.coordinatorId : null;
 
@@ -284,6 +284,8 @@ export default handler({
       // Their own hours and one session at a time, checked before anything is written.
       await ensureCoordinatorFree(row, start, end, tz);
       coordinator = row;
+      // A coordinator who is busy then and books their own company with a colleague gets the ticket back after the session, as on the public page.
+      if (own && permanent?.id === own && row.id !== own && !(await freeCoordinators(start, end, tz)).some((c) => c.id === own)) standIn = permanent;
     } else {
       const free = await freeCoordinators(start, end, tz);
       if (permanent && free.some((c) => c.id === permanent.id)) {
@@ -356,7 +358,7 @@ export default handler({
     if (autoAssigned) await recordTurn(coordinator).catch((e) => console.error('Recording the assignment turn failed:', e));
     await audit(actor, 'booking.created', 'ticket', ticketId, undefined, { ticket: ticketNumber, module: module.name, client: clientInput.personName, startsAt: start.toISOString(), mode });
     // Booked from the Calling page: the contact is marked Booked. A failure here never undoes the booking.
-    if (user && typeof body.callContactId === 'string' && body.callContactId) await markContactBooked(user, body.callContactId, ticketId, ticketNumber, module.name).catch((e) => console.error('Marking the contact as booked failed:', e));
+    if (user && typeof body.callContactId === 'string' && body.callContactId) await markContactBooked(user, body.callContactId, ticketId, `Booked ${module.name} with ${coordinator.name} (${ticketNumber})`).catch((e) => console.error('Marking the contact as booked failed:', e));
     if (standIn) {
       await audit(actor, 'booking.temporary_coordinator', 'ticket', ticketId, undefined, {
         message: `Booking assigned to ${coordinator.name} because ${standIn.name} was unavailable`,

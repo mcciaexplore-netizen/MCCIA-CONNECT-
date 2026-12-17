@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { useData } from '../../context/DataContext';
+import { useData, usePageData } from '../../context/DataContext';
 import { errorMessage, formatDate, formatDateTime } from '../../lib/utils';
 import type { CallContact, CallLog } from '../../types';
 import Drawer from '../ui/Drawer';
@@ -10,7 +10,8 @@ import CallLogForm from './CallLogForm';
 
 /** One person to call: their details, the buttons, the comment form, and every call so far (newest first). */
 export default function CallDrawer({ contact: c, onClose }: { contact: CallContact; onClose: () => void }) {
-  const { base, get, role, getCoordinator } = useData();
+  const { base, get, role, getCoordinator, tickets } = useData();
+  usePageData('tickets'); // a session booked with a colleague is the colleague's ticket: a coordinator gets no link to it
   const [logs, setLogs] = useState<CallLog[] | null>(null);
   const [error, setError] = useState('');
 
@@ -29,7 +30,7 @@ export default function CallDrawer({ contact: c, onClose }: { contact: CallConta
         {role === 'super_admin' && <p className="text-ink-2">Coordinator: {getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}</p>}
         {c.followUpOn && <p className="text-ink-2">Follow up on {formatDate(`${c.followUpOn}T12:00:00Z`)}</p>}
         {c.notes && <p className="whitespace-pre-wrap rounded-md bg-page p-3">{c.notes}</p>}
-        {c.ticketId && <Link className="text-primary hover:underline" to={`${base}/tickets/${c.ticketId}`}>Open the booked ticket</Link>}
+        {c.ticketId && tickets.some((t) => t.id === c.ticketId) && <Link className="text-primary hover:underline" to={`${base}/tickets/${c.ticketId}`}>Open the booked ticket</Link>}
       </div>
       <CallActions contact={c} />
       <CallLogForm contact={c} onSaved={load} />
