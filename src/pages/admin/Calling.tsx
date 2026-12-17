@@ -23,13 +23,13 @@ const dash = <span className="text-ink-3">—</span>;
 
 /** The people to phone, as a list or as cards. Admins keep the list and see everyone's; a coordinator sees, adds and calls their own. */
 export default function Calling() {
-  const { calls, coordinators, getCoordinator, role } = useData();
+  const { calls, coordinators, user, getCoordinator, role, callingOnly, seesAll } = useData();
   const isAdmin = role === 'super_admin';
   const page = usePageData('calls');
   const [view, setView] = useState<'list' | 'grid'>('list');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CallStatus | 'due' | ''>('');
-  const [caller, setCaller] = useState(''); // '' = everyone, 'none' = unassigned
+  const [caller, setCaller] = useState(callingOnly ? (user?.coordinatorId ?? '') : ''); // '' = everyone, 'none' = unassigned; somebody who only calls starts with their own
   const [purpose, setPurpose] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [openId, setOpenId] = useState('');
@@ -47,7 +47,9 @@ export default function Calling() {
   const bulk = useBulk(rows, shown);
   const purposes = [...new Set(calls.flatMap((c) => c.purpose ?? []))].sort();
   const opened = calls.find((c) => c.id === openId);
-  const count = (s: CallStatus) => calls.filter((c) => c.status === s).length;
+  const mayCall = (c: CallContact) => !callingOnly || c.coordinatorId === user?.coordinatorId; // they see everyone's numbers, and call their own
+  const counted = callingOnly && caller ? calls.filter((c) => (c.coordinatorId ?? 'none') === caller) : calls;
+  const count = (s: CallStatus) => counted.filter((c) => c.status === s).length;
   /** Any change of what is shown starts at page 1 with nothing ticked. */
   const show = (change: () => void) => {
     change();
@@ -64,8 +66,8 @@ export default function Calling() {
     { header: 'Last comment', cell: (c) => c.lastComment || dash },
     { header: 'Calls', cell: (c) => c.callCount },
     { header: 'Follow up', cell: (c) => (c.followUpOn ? <span className={cn(isDue(c) && 'font-medium text-danger')}>{formatDate(`${c.followUpOn}T12:00:00Z`)}</span> : dash) },
-    ...(isAdmin ? [{ header: 'Coordinator', cell: (c: CallContact) => getCoordinator(c.coordinatorId)?.name ?? <span className="text-ink-3">Unassigned</span> }] : []),
-    { header: 'Actions', cell: (c) => <CallActions contact={c} onComment={() => setOpenId(c.id)} /> },
+    ...(seesAll ? [{ header: 'Coordinator', cell: (c: CallContact) => getCoordinator(c.coordinatorId)?.name ?? <span className="text-ink-3">Unassigned</span> }] : []),
+    { header: 'Actions', cell: (c) => (mayCall(c) ? <CallActions contact={c} onComment={() => setOpenId(c.id)} /> : dash) },
   ];
   const empty = calls.length ? 'No contacts match these filters.' : isAdmin ? 'Nobody to call yet. Add contacts or import an Excel file.' : 'Nobody to call yet. Add a contact, or wait for an admin to give you some.';
 
@@ -76,17 +78,17 @@ export default function Calling() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Calling</h1>
-          <p className="page-sub">{isAdmin ? 'Everyone to be called, and who calls them.' : 'The people for you to call.'}</p>
+          <p className="page-sub">{isAdmin ? 'Everyone to be called, and who calls them.' : callingOnly ? 'Everyone to be called. You can call and edit your own numbers; the rest are view only.' : 'The people for you to call.'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && <SectionExcel section="calls" noun="contacts" />}
-          <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add contact</button>
+          {!callingOnly && <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add contact</button>}
         </div>
       </div>
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon="phone" label="Not called yet" value={count('new')} />
-        <StatCard icon="clock" label="Follow-ups due" value={calls.filter(isDue).length} />
+        <StatCard icon="clock" label="Follow-ups due" value={counted.filter(isDue).length} />
         <StatCard icon="star" label="Interested" value={count('interested')} />
         <StatCard icon="check" label="Booked" value={count('booked')} />
       </div>
@@ -102,7 +104,7 @@ export default function Calling() {
           <option value="">All purposes</option>
           {purposes.map((p) => <option key={p}>{p}</option>)}
         </select>
-        {isAdmin && (
+        {seesAll && (
           <select className="input w-auto" aria-label="Coordinator" value={caller} onChange={(e) => show(() => setCaller(e.target.value))}>
             <option value="">All coordinators</option>
             <option value="none">Unassigned</option>
@@ -117,14 +119,14 @@ export default function Calling() {
       {isAdmin && bulk.ids.length > 0 && <CallBulkBar bulk={bulk} total={rows.length} />}
 
       {view === 'list' ? (
-        <DataTable key={bulk.tableKey} selectable={isAdmin} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => setOpenId(c.id)} onEdit={setEditing} empty={empty} emptyIcon="phone" />
+        <DataTable key={bulk.tableKey} selectable={isAdmin} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => setOpenId(c.id)} onEdit={callingOnly ? undefined : setEditing} empty={empty} emptyIcon="phone" />
       ) : shown.length ? (
-        <CallCards contacts={shown} isDue={isDue} onOpen={(c) => setOpenId(c.id)} />
+        <CallCards contacts={shown} isDue={isDue} mayCall={mayCall} onOpen={(c) => setOpenId(c.id)} />
       ) : (
         <div className="card"><EmptyState icon="phone" message={empty} /></div>
       )}
       <Pager total={rows.length} page={pageNo} onPage={(next) => { setPageNo(next); bulk.clear(); }} />
-      {opened && <CallDrawer key={opened.id} contact={opened} onEdit={() => { setEditing(opened); setOpenId(''); }} onClose={() => setOpenId('')} />}
+      {opened && <CallDrawer key={opened.id} contact={opened} mayCall={mayCall(opened)} onEdit={() => { setEditing(opened); setOpenId(''); }} onClose={() => setOpenId('')} />}
       {editing && <ContactForm contact={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );

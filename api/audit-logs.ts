@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { studioTime } from './_availability.js';
-import { db, handler, HttpError, loadSettings, readBody, requireUser, UUID } from './_lib.js';
+import { db, handler, HttpError, loadSettings, readBody, requireUser, requireViewer, UUID } from './_lib.js';
 import { adminNotifications, auditLogs } from './_schema.js';
 
 const PAGE_SIZE = 50;
@@ -18,8 +18,8 @@ export default handler({
   //  action, doneBy, from / to (YYYY-MM-DD, in the studio's time zone). The filters run here, so they cover the whole log.
   //  ?notifications=1   the dashboard's messages that nobody has dismissed yet (a company that was auto-assigned a coordinator, ...).
   GET: async (req, url) => {
-    await requireUser(req, 'super_admin');
     const q = url.searchParams;
+    await (q.has('notifications') ? requireViewer(req) : requireUser(req, 'super_admin')); // the dashboard's messages are for whoever sees everything; the log itself is the admins'
 
     if (q.has('notifications')) return await db.select().from(adminNotifications).where(isNull(adminNotifications.dismissedAt)).orderBy(desc(adminNotifications.createdAt)).limit(MAX_NOTICES);
 

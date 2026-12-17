@@ -61,6 +61,7 @@ export const coordinators = pgTable('coordinators', {
   initials: text('initials'),
   isActive: boolean('is_active').notNull().default(true),
   availability: jsonb('availability').$type<Availability | null>(), // their own hours; null = no personal limit
+  callingOnly: boolean('calling_only').notNull().default(false), // never given a consultation; sees everything but changes nothing, except their own contacts on the Calling page
   createdAt: createdAt(),
 });
 

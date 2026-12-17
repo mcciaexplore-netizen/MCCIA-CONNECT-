@@ -18,7 +18,7 @@ export const cn = (...classes: (string | false | null | undefined)[]) => classes
 /** A role as people read it: super_admin → "Super admin", coordinator → "Coordinator". */
 export const roleLabel = (role: string) => (role.charAt(0).toUpperCase() + role.slice(1)).replace(/_/g, ' ');
 
-export const homeFor = (role: Role) => (role === 'super_admin' ? '/admin/dashboard' : '/coordinator/dashboard');
+export const homeFor = (role: Role, callingOnly = false) => (role === 'super_admin' || callingOnly ? '/admin/dashboard' : '/coordinator/dashboard');
 
 export const isOpen = (status: TicketStatus) => !CLOSED_STATUSES.includes(status);
 

@@ -1,12 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { audit, db, getUser, handler, HttpError, isUniqueViolation, loadBookingQuestions, loadSettings, needString, optString, ownedBy, parseClient, readBody, requireUser, siteOrigin, UUID, type Actor, type AuthUser } from './_lib.js';
+import { audit, db, getUser, handler, HttpError, isUniqueViolation, loadBookingQuestions, loadSettings, needString, optString, ownedBy, parseClient, readBody, requireUser, siteOrigin, UUID, VIEW_ONLY, type Actor, type AuthUser } from './_lib.js';
 import { clashesOf, ensureCoordinatorFree, freeCoordinators, loadAvailability, nextInTurn, openModes, recordTurn, studioDate, takenAround } from './_availability.js';
 import { assignClient } from './_assign.js';
 import { companyIdOf, findCompany } from './_companies.js';
 import { updateSheet } from './_live_excel.js';
 import { nextRowNumber } from './_excel.js';
-import { markContactBooked } from './_sections.js';
+import { markContactBooked, ownContact } from './_sections.js';
 import { sendMail, sendWhatsApp } from './_integrations.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
 import { adminCopy, clientConfirmation, clientRescheduled, coordinatorNotice, coordinatorRescheduled, formatWhen } from './_mail.js';
@@ -213,6 +213,12 @@ export default handler({
     if (body.action === 'update-meet') return await saveMeetLink(body, siteUrl);
     if (body.action === 'create-meet') return Array.isArray(body.bookingIds) ? await createMeetLinks(await requireUser(req), body.bookingIds, siteUrl) : await createMeetLink(await requireUser(req), body, siteUrl);
     const user = await getUser(req);
+    // Somebody who only calls books from their own contact, and always with a colleague (they take no sessions themselves, see below).
+    if (user?.callingOnly) {
+      if (typeof body.callContactId !== 'string' || !body.callContactId) throw new HttpError(403, VIEW_ONLY);
+      await ownContact(user, body.callContactId);
+      if (!body.coordinatorId) throw new HttpError(400, 'Choose a coordinator for this booking');
+    }
     const actor: Actor = user ?? { name: 'Client (booking form)', role: 'client' };
     // The public pages allow 3 bookings per IP per hour; staff booking for clients are not limited.
     const ip = clientIp(req);
@@ -263,7 +269,7 @@ export default handler({
     const company = existing?.companyId ? (await db.select().from(companies).where(eq(companies.id, existing.companyId)))[0] : await findCompany(clientInput.companyName);
     const permanentId = company?.assignedCoordinatorId ?? existing?.assignedCoordinatorId ?? null;
     const [permanentRow] = permanentId && UUID.test(permanentId) ? await db.select().from(coordinators).where(eq(coordinators.id, permanentId)) : [];
-    const permanent = permanentRow?.isActive ? permanentRow : undefined; // an inactive coordinator holds nobody
+    const permanent = permanentRow?.isActive && !permanentRow.callingOnly ? permanentRow : undefined; // an inactive coordinator holds nobody, nor does one who only calls
 
     // Who takes this session. Staff choose: an admin names the coordinator; a coordinator books for themselves or for any colleague who is
     // free then (any client: clients are shared, not siloed per coordinator, so this never needs the admin). On the public page the rules decide:
@@ -281,6 +287,7 @@ export default handler({
       const wantedId = picked ?? own;
       const [row] = wantedId && UUID.test(wantedId) ? await db.select().from(coordinators).where(eq(coordinators.id, wantedId)) : [];
       if (!row?.isActive) throw new HttpError(400, 'Coordinator not found or inactive');
+      if (row.callingOnly) throw new HttpError(400, `${row.name} only does calling and does not take consultations`);
       // Their own hours and one session at a time, checked before anything is written.
       await ensureCoordinatorFree(row, start, end, tz);
       coordinator = row;

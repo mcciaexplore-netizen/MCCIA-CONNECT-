@@ -1,14 +1,14 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { useData } from '../../context/DataContext';
-import { breadcrumb } from '../../lib/nav';
+import { breadcrumb, navFor } from '../../lib/nav';
 import Avatar from '../ui/Avatar';
 import Icon from '../ui/Icon';
 import Logo from '../ui/Logo';
 import Sidebar from './Sidebar';
 
 export default function Layout() {
-  const { role, user, coordinator, signOut } = useData();
+  const { role, callingOnly, user, coordinator, signOut } = useData();
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
   const name = coordinator?.name ?? user?.name ?? '';
@@ -24,7 +24,7 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-xs text-ink-2">
-            {role && breadcrumb(role, pathname).map((crumb, i, all) => (
+            {role && breadcrumb(navFor(role, callingOnly), pathname).map((crumb, i, all) => (
               <span key={crumb} className={i === all.length - 1 ? 'font-medium text-ink' : ''}>
                 {i > 0 && <span className="mr-1.5 text-ink-3">›</span>}
                 {crumb}

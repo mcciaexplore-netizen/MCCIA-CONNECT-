@@ -3,15 +3,15 @@ import { useData } from '../../context/DataContext';
 import Modal from '../ui/Modal';
 import { MIN_PASSWORD_LENGTH, type Coordinator } from '../../types';
 
-const BLANK = { name: '', email: '', phone: '', color: '#0157b3', password: '' };
+const BLANK = { name: '', email: '', phone: '', color: '#0157b3', password: '', callingOnly: false };
 
 /**
- * Add a coordinator, or (given one) edit them: name, email (their login), phone, colour and a new password.
+ * Add a coordinator, or (given one) edit them: name, email (their login), phone, colour, a new password, and whether they only do calling.
  * Adding creates the login as well; when editing, an empty password keeps the current one.
  */
 export default function CoordinatorForm({ coordinator, onClose }: { coordinator?: Coordinator; onClose: () => void }) {
   const { mutate } = useData();
-  const start = coordinator ? { name: coordinator.name, email: coordinator.email, phone: coordinator.phone ?? '', color: coordinator.color, password: '' } : BLANK;
+  const start = coordinator ? { name: coordinator.name, email: coordinator.email, phone: coordinator.phone ?? '', color: coordinator.color, password: '', callingOnly: coordinator.callingOnly } : BLANK;
   const [form, setForm] = useState(start);
   const [show, setShow] = useState(false);
   const set = (patch: Partial<typeof BLANK>) => setForm({ ...form, ...patch });
@@ -49,6 +49,10 @@ export default function CoordinatorForm({ coordinator, onClose }: { coordinator?
           <label className="label">Colour</label>
           <input className="h-9 w-20 cursor-pointer rounded-md border border-line-strong bg-white p-1" type="color" value={form.color} onChange={(e) => set({ color: e.target.value })} />
         </div>
+        <label className="flex items-start gap-2 sm:col-span-2">
+          <input type="checkbox" className="mt-1" checked={form.callingOnly} onChange={(e) => set({ callingOnly: e.target.checked })} />
+          <span><b>Calling only</b><span className="block text-ink-2">Takes no consultations. Sees all the data but cannot change it, except their own numbers on the Calling page. New numbers nobody is chosen for go to them.</span></span>
+        </label>
         <div className="flex items-end justify-end gap-2 sm:col-span-2">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={!changed}>{coordinator ? 'Save changes' : 'Add coordinator'}</button>

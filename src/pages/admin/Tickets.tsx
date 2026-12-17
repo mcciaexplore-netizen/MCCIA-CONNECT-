@@ -23,7 +23,7 @@ const NO_FILTERS = { search: '', status: '', moduleId: '', coordinatorId: '', mo
 
 /** Zoho Desk style ticket list. Shared by admins (all tickets) and coordinators (MyTickets): the API already scopes the list. */
 export default function Tickets() {
-  const { tickets, modules, coordinators, role, base, getClient, getModule, getCoordinator, getSession, mutate, exportExcel } = useData();
+  const { tickets, modules, coordinators, role, callingOnly, seesAll, base, getClient, getModule, getCoordinator, getSession, mutate, exportExcel } = useData();
   const load = usePageData('tickets', 'clients', 'bookings');
   const navigate = useNavigate();
   const admin = role === 'super_admin';
@@ -128,7 +128,7 @@ export default function Tickets() {
     { header: 'Company', cell: (t) => getClient(t.clientId)?.companyName ?? '—' },
     { header: 'Person', cell: (t) => getClient(t.clientId)?.personName ?? '—' },
     { header: 'Phone', cell: (t) => getClient(t.clientId)?.phone ?? '—' },
-    ...(admin
+    ...(seesAll
       ? [{
           header: 'Coordinator',
           cell: (t: Ticket) => {
@@ -155,7 +155,7 @@ export default function Tickets() {
       <div className="page-header">
         <div className="flex items-center gap-3">
           <h1 className="page-title">
-            {admin ? 'All Tickets' : 'My Tickets'} <span className="font-normal text-ink-2">({tickets.length})</span>
+            {seesAll ? 'All Tickets' : 'My Tickets'} <span className="font-normal text-ink-2">({tickets.length})</span>
           </h1>
           <button title="Filters" className="btn relative h-8 w-8 p-0" onClick={() => setShowFilters(!showFilters)}>
             <Icon name="filter" />
@@ -173,7 +173,7 @@ export default function Tickets() {
 
       {tickets.length === 0 ? (
         <div className="card">
-          <EmptyState icon="calendar" message="No tickets yet" hint={admin ? undefined : 'Tickets assigned to you will show up here.'} action={admin ? { label: 'Create the first booking', onClick: () => navigate('/admin/create-booking') } : undefined} />
+          <EmptyState icon="calendar" message="No tickets yet" hint={seesAll ? undefined : 'Tickets assigned to you will show up here.'} action={admin ? { label: 'Create the first booking', onClick: () => navigate('/admin/create-booking') } : undefined} />
         </div>
       ) : (
         <>
@@ -188,11 +188,11 @@ export default function Tickets() {
                 <option value="">All modules</option>
                 {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
-              {admin && (
+              {seesAll && (
                 <select className="input w-auto" value={filters.coordinatorId} onChange={(e) => filter({ coordinatorId: e.target.value })}>
                   <option value="">All coordinators</option>
                   <option value="none">Unassigned</option>
-                  {coordinators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {coordinators.filter((c) => !c.callingOnly).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               )}
               <select className="input w-auto" value={filters.mode} onChange={(e) => filter({ mode: e.target.value })}>
@@ -239,7 +239,7 @@ export default function Tickets() {
                 <>
                   <select className="input w-auto" value="" onChange={(e) => e.target.value && bulk({ coordinatorId: e.target.value })}>
                     <option value="">Assign Coordinator</option>
-                    {coordinators.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {coordinators.filter((c) => c.isActive && !c.callingOnly).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                   {ids.length <= BULK_SIZE && <button className="btn" onClick={() => exportExcel({ ids })}>Export Excel</button>}
                   <button className="btn btn-danger" onClick={deleteSelected}>Delete</button>
@@ -254,7 +254,7 @@ export default function Tickets() {
             data={shown}
             rowKey={(t) => t.id}
             onRowClick={(t) => navigate(`${base}/tickets/${t.id}`)}
-            selectable
+            selectable={!callingOnly}
             onSelectionChange={bulkSel.onSelectionChange}
             empty="No tickets match these filters." emptyIcon="filter" emptyAction={active ? { label: 'Clear filters', onClick: () => filter({ ...NO_FILTERS }) } : undefined}
           />

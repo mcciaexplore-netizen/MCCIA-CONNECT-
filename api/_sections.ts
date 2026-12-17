@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needEmail, needString, optString, ownedBy, readBody, requireUser, slugify, UUID, type AuthUser } from './_lib.js';
+import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needEmail, needString, optString, ownedBy, readBody, requireCaller, requireUser, requireViewer, slugify, UUID, type AuthUser } from './_lib.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
 import { applets, applications, callContacts, callLogs, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
 import { answerProblem, BOOKING_MODES, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, contactTitle, kindOfCode, MAX_CALL_COMMENT, normalizePhone, phonesOf, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
@@ -97,7 +97,7 @@ export const appletValues = (body: Record<string, unknown>) => ({
 });
 
 async function appletsApi(req: Request, method: Method) {
-  const user = await requireUser(req, 'super_admin');
+  const user = method === 'GET' ? await requireViewer(req) : await requireUser(req, 'super_admin');
   if (method === 'GET') return await db.select().from(applets).orderBy(sql`${applets.deployedOn} desc nulls last`, desc(applets.createdAt));
   const body = await readBody(req);
   if (method === 'DELETE') {
@@ -167,7 +167,7 @@ const saveError = (e: unknown, code: string): never => {
 };
 
 async function workshopsApi(req: Request, method: Method) {
-  const user = await requireUser(req, 'super_admin');
+  const user = method === 'GET' ? await requireViewer(req) : await requireUser(req, 'super_admin');
   if (method === 'GET') return await db.select().from(workshops).orderBy(sql`${workshops.heldOn} desc nulls last`, asc(workshops.code));
   const body = await readBody(req);
   if (method === 'DELETE') {
@@ -190,7 +190,7 @@ async function workshopsApi(req: Request, method: Method) {
 }
 
 async function participantsApi(req: Request, method: Method) {
-  const user = await requireUser(req, 'super_admin');
+  const user = method === 'GET' ? await requireViewer(req) : await requireUser(req, 'super_admin');
   if (method === 'GET') return await db.select().from(workshopParticipants).orderBy(asc(workshopParticipants.personName));
   const body = await readBody(req);
   if (method === 'DELETE') {
@@ -301,7 +301,7 @@ async function formsApi(req: Request, method: Method, url: URL) {
   return { ...row, responseCount: n };
 }
 
-// ---------- Calling: admins keep the list, a coordinator sees and calls only the contacts given to them or added by them ----------
+// ---------- Calling: admins keep the list, a coordinator sees and calls only the contacts given to them or added by them, one who only calls sees all and calls their own ----------
 
 const MAX_CALL_IDS = 100;
 
@@ -330,9 +330,29 @@ async function callerOf(value: unknown) {
   return row;
 }
 
-/** The contact, when this person may call them (admins: anyone). */
-async function ownContact(user: AuthUser, id: string) {
-  const [row] = UUID.test(id) ? await db.select().from(callContacts).where(and(eq(callContacts.id, id), ownedBy(user, callContacts.coordinatorId))) : [];
+/**
+ * Who gets a new contact nobody was chosen for: the active coordinator who only calls (with several, whoever has the fewest contacts each time),
+ * or nobody when there is none. Returns a function to call once per new contact.
+ */
+export async function callerInTurn(): Promise<() => { id: string; name: string } | null> {
+  const callers = await db
+    .select({ id: coordinators.id, name: coordinators.name, n: count(callContacts.id) })
+    .from(coordinators)
+    .leftJoin(callContacts, eq(callContacts.coordinatorId, coordinators.id))
+    .where(and(eq(coordinators.isActive, true), eq(coordinators.callingOnly, true)))
+    .groupBy(coordinators.id)
+    .orderBy(asc(coordinators.name));
+  return () => {
+    const next = callers.reduce<(typeof callers)[number] | null>((least, c) => (!least || c.n < least.n ? c : least), null);
+    if (next) next.n++;
+    return next;
+  };
+}
+
+/** The contact, when this person may call and change them: an admin anyone, a coordinator (also one who only calls) their own. */
+export async function ownContact(user: AuthUser, id: string) {
+  const mine = user.role === 'super_admin' ? undefined : eq(callContacts.coordinatorId, user.coordinatorId!);
+  const [row] = UUID.test(id) ? await db.select().from(callContacts).where(and(eq(callContacts.id, id), mine)) : [];
   if (!row) throw new HttpError(404, 'Contact not found');
   return row;
 }
@@ -360,14 +380,18 @@ async function callsApi(req: Request, method: Method, url: URL) {
   if (method === 'GET') {
     const user = await requireUser(req);
     const historyOf = url.searchParams.get('history');
-    if (historyOf) return await db.select().from(callLogs).where(eq(callLogs.contactId, (await ownContact(user, historyOf)).id)).orderBy(desc(callLogs.createdAt));
+    if (historyOf) {
+      const [contact] = UUID.test(historyOf) ? await db.select({ id: callContacts.id }).from(callContacts).where(and(eq(callContacts.id, historyOf), ownedBy(user, callContacts.coordinatorId))) : [];
+      if (!contact) throw new HttpError(404, 'Contact not found');
+      return await db.select().from(callLogs).where(eq(callLogs.contactId, contact.id)).orderBy(desc(callLogs.createdAt));
+    }
     return await db.select().from(callContacts).where(ownedBy(user, callContacts.coordinatorId)).orderBy(desc(callContacts.createdAt), asc(callContacts.personName));
   }
   const body = await readBody(req);
 
   // { action: 'log', id, outcome, comment, followUpOn }: what came of a call. Admins, or the coordinator the contact is given to.
   if (method === 'POST' && body.action === 'log') {
-    const user = await requireUser(req);
+    const user = await requireCaller(req);
     const contact = await ownContact(user, needString(body.id, 'Contact'));
     const outcome = CALL_OUTCOMES.find((o) => o === body.outcome);
     if (!outcome) throw new HttpError(400, 'Choose how the call ended');
@@ -379,10 +403,10 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return row;
   }
 
-  // A new contact: an admin gives it to anyone (or nobody yet), a coordinator's own additions are theirs.
+  // A new contact: an admin gives it to anyone (nobody chosen: whoever only calls, see callerInTurn), a coordinator's own additions are theirs.
   if (method === 'POST' && body.action === undefined) {
     const user = await requireUser(req);
-    const caller = await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId);
+    const caller = (await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId)) ?? (await callerInTurn())();
     const [row] = await db.insert(callContacts).values({ ...contactValues(body), coordinatorId: caller?.id ?? null }).returning();
     await audit(user, 'call.added', 'call', row.id, undefined, { name: contactTitle(row), coordinator: caller?.name ?? 'Nobody' });
     return row;
@@ -390,7 +414,7 @@ async function callsApi(req: Request, method: Method, url: URL) {
 
   // Editing: an admin any contact and who calls them; a coordinator the details of their own (a name learned on the call), never who calls them.
   if (method === 'PATCH') {
-    const user = await requireUser(req);
+    const user = await requireCaller(req);
     const before = await ownContact(user, idOf(body, 'Contact'));
     const coordinatorId = user.role === 'super_admin' ? ((await callerOf(body.coordinatorId))?.id ?? null) : before.coordinatorId;
     const values = { ...contactValues(body), coordinatorId };

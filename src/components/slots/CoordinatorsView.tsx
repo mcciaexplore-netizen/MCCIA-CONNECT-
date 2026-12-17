@@ -8,7 +8,7 @@ import CoordinatorSlots from './CoordinatorSlots';
 /** The admin's view of everyone's slots: pick a coordinator, see (and change) their hours and their free and booked slots. */
 export default function CoordinatorsView() {
   const { coordinators } = useData();
-  const active = coordinators.filter((c) => c.isActive);
+  const active = coordinators.filter((c) => c.isActive && !c.callingOnly);
   const [id, setId] = useState('');
   const selected = active.find((c) => c.id === id) ?? active[0];
 

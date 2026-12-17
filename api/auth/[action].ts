@@ -1,11 +1,11 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { hashPassword, passwordStamp, sessionCookie, signToken, verifyPassword } from '../_auth.js';
-import { audit, db, getUser, handler, HttpError, isUniqueViolation, needEmail, needPassword, needString, optString, readBody, requireUser, type AuthUser } from '../_lib.js';
+import { audit, db, getUser, handler, HttpError, isUniqueViolation, needEmail, needPassword, needString, optString, readBody, requireCaller, requireUser, type AuthUser } from '../_lib.js';
 import { clientIp, LIMITS, refundAttempt, reserveAttempt, tooMany } from '../_limits.js';
 import { coordinators, users } from '../_schema.js';
 
 /** What the browser keeps in its context: who is signed in. */
-const me = (user: AuthUser) => ({ userId: user.id, role: user.role, coordinatorId: user.coordinatorId, name: user.name, email: user.email });
+const me = (user: AuthUser) => ({ userId: user.id, role: user.role, coordinatorId: user.coordinatorId, name: user.name, email: user.email, callingOnly: user.callingOnly });
 
 /** A sign-in, a failed sign-in and a sign-out are written to the audit log with the address they came from. A problem writing it never blocks the sign-in itself. */
 async function trail(req: Request, action: 'auth.login' | 'auth.login_failed' | 'auth.logout', who: string, role: string, entityId: string | null = null) {
@@ -40,15 +40,17 @@ const login = handler({
     if (!row || !valid || !row.isActive) throw await denied();
 
     let coordinatorId: string | null = null;
+    let callingOnly = false;
     if (row.role === 'coordinator') {
       const [coordinator] = await db.select().from(coordinators).where(eq(coordinators.authUserId, row.id));
       if (!coordinator?.isActive) throw await denied();
       coordinatorId = coordinator.id;
+      callingOnly = coordinator.callingOnly;
     }
     await refundAttempt('login', ip);
     await trail(req, 'auth.login', row.email, row.role, row.id);
     const token = signToken({ userId: row.id, role: row.role, coordinatorId, pv: passwordStamp(row.passwordHash) });
-    const user: AuthUser = { id: row.id, email: row.email, role: row.role, name: row.name, coordinatorId };
+    const user: AuthUser = { id: row.id, email: row.email, role: row.role, name: row.name, coordinatorId, callingOnly };
     return Response.json(me(user), { headers: { 'Set-Cookie': sessionCookie(req, token) } });
   },
 });
@@ -102,7 +104,7 @@ const admins = handler({
 
 /** { currentPassword, newPassword }: changes the signed-in person's own password. (A wrong current password is a 400, not a 401, which would sign them out.) */
 async function changeOwnPassword(req: Request) {
-  const user = await requireUser(req);
+  const user = await requireCaller(req);
   const body = await readBody(req);
   const newPassword = needPassword(body.newPassword, 'New password');
   const [row] = await db.select().from(users).where(eq(users.id, user.id));

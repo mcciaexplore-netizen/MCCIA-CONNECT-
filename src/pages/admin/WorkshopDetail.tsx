@@ -20,7 +20,7 @@ const text = (value: string | null) => value || dash;
 /** One workshop: its details and everyone registered for it (the columns of the workshop sheet). */
 export default function WorkshopDetail() {
   const { workshopId } = useParams();
-  const { workshops, participants, mutate } = useData();
+  const { workshops, participants, callingOnly, mutate } = useData();
   const page = usePageData('workshops', 'participants');
   const [search, setSearch] = useState('');
   const [pageNo, setPageNo] = useState(1);
@@ -76,12 +76,12 @@ export default function WorkshopDetail() {
           <p className="page-sub">{WORKSHOP_KIND_LABELS[workshop.kind]}{details.length ? ` · ${details.join(' · ')}` : ''}</p>
           {workshop.notes && <p className="mt-1 whitespace-pre-line text-ink-2">{workshop.notes}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        {!callingOnly && <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={exportParticipants}>Export PDF</button>
           <button className="btn" onClick={() => setEditingWorkshop(true)}>Edit workshop</button>
           <SectionExcel section="participants" noun={`participants into ${workshop.code}`} workshopId={workshop.id} />
           <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add participant</button>
-        </div>
+        </div>}
       </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <StatCard icon="users" label="Registered" value={people.length} />
@@ -89,7 +89,7 @@ export default function WorkshopDetail() {
         <StatCard icon="user-x" label="Did not attend" value={people.length - people.filter(attended).length} />
       </div>
       <input className="input mb-4 max-w-xs" placeholder="Search name, company, email…" value={search} onChange={(e) => { setSearch(e.target.value); setPageNo(1); }} />
-      <DataTable columns={columns} data={shown} rowKey={(p) => p.id} onRowClick={setEditing} onEdit={setEditing} onDelete={remove} empty="No participants yet." emptyIcon="users" emptyAction={people.length ? undefined : { label: '+ Add participant', onClick: () => setEditing('new') }} />
+      <DataTable columns={columns} data={shown} rowKey={(p) => p.id} onRowClick={callingOnly ? undefined : setEditing} onEdit={callingOnly ? undefined : setEditing} onDelete={callingOnly ? undefined : remove} empty="No participants yet." emptyIcon="users" emptyAction={people.length || callingOnly ? undefined : { label: '+ Add participant', onClick: () => setEditing('new') }} />
       <Pager total={rows.length} page={pageNo} onPage={setPageNo} />
       {editingWorkshop && <WorkshopForm workshop={workshop} onClose={() => setEditingWorkshop(false)} />}
       {editing && <ParticipantForm workshopId={workshop.id} participant={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}

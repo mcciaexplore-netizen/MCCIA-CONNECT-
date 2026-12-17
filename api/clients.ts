@@ -1,5 +1,5 @@
 import { and, desc, eq, getTableColumns, inArray, ne, or, sql } from 'drizzle-orm';
-import { audit, db, handler, HttpError, needString, optString, parseClient, readBody, requireUser, restartTicketNumbersIfNone, UUID, type AuthUser } from './_lib.js';
+import { audit, db, handler, HttpError, needString, optString, parseClient, readBody, requireUser, requireViewer, restartTicketNumbersIfNone, UUID, type AuthUser } from './_lib.js';
 import { assignClient } from './_assign.js';
 import { companyOf, returnFollowUps } from './_companies.js';
 import { clearSheetRows, updateSheet } from './_live_excel.js';
@@ -158,7 +158,7 @@ export default handler({
   // numbers. Otherwise: admins see every client; coordinators the clients assigned to them or with a ticket assigned to them.
   GET: async (req, url) => {
     if (url.searchParams.has('companies')) {
-      await requireUser(req, 'super_admin');
+      await requireViewer(req);
       const rows = await db
         .select({
           ...getTableColumns(companies),
@@ -175,7 +175,7 @@ export default handler({
     }
     const historyOf = url.searchParams.get('history');
     if (historyOf) {
-      await requireUser(req, 'super_admin');
+      await requireViewer(req);
       if (!UUID.test(historyOf)) throw new HttpError(400, 'Invalid client');
       return await coordinatorHistory(historyOf);
     }

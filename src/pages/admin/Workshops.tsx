@@ -16,7 +16,7 @@ const dash = <span className="text-ink-3">—</span>;
 
 /** Every workshop batch (W… Workshop, E… Mini Session). Its participants are on its own page (click the Workshop ID). */
 export default function Workshops() {
-  const { workshops, mutate } = useData();
+  const { workshops, callingOnly, mutate } = useData();
   const page = usePageData('workshops');
   const navigate = useNavigate();
   const [tab, setTab] = useState<keyof typeof TABS>('all');
@@ -34,7 +34,7 @@ export default function Workshops() {
     { header: 'Workshop ID', isId: true, cell: (w) => <Link to={`/admin/workshops/${w.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{w.code}</Link> },
     {
       header: 'Workshop Name',
-      cell: (w) => (w.title ? <span className="font-medium">{w.title}</span> : <button className="text-primary hover:underline" onClick={(e) => { e.stopPropagation(); setEditing(w); }}>+ Add name</button>),
+      cell: (w) => (w.title ? <span className="font-medium">{w.title}</span> : callingOnly ? dash : <button className="text-primary hover:underline" onClick={(e) => { e.stopPropagation(); setEditing(w); }}>+ Add name</button>),
     },
     { header: 'Date', cell: (w) => workshopDate(w) || dash },
     { header: 'Mode', cell: (w) => (w.mode === 'online' ? 'Online' : 'Offline') },
@@ -54,12 +54,12 @@ export default function Workshops() {
           <p className="page-sub">W = Workshop (Major), E = Mini Session. Click a Workshop ID to see who registered and who attended.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <SectionExcel
+          {!callingOnly && <SectionExcel
             section="workshops"
             noun="workshop participants"
             pdf={() => ({ title: 'Workshops', subtitle: TABS[tab], headers: ['Workshop ID', 'Workshop Name', 'Date', 'Mode', 'Status'], rows: rows.map((w) => [w.code, w.title, workshopDate(w), w.mode === 'online' ? 'Online' : 'Offline', WORKSHOP_STATUS_LABELS[w.status]]) })}
-          />
-          <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add workshop</button>
+          />}
+          {!callingOnly && <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add workshop</button>}
         </div>
       </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
@@ -73,7 +73,7 @@ export default function Workshops() {
         ))}
         <input className="input ml-auto max-w-xs" placeholder="Search ID or name…" value={search} onChange={(e) => { setSearch(e.target.value); setPageNo(1); }} />
       </div>
-      <DataTable columns={columns} data={shown} rowKey={(w) => w.id} onRowClick={(w) => navigate(`/admin/workshops/${w.id}`)} onEdit={setEditing} onDelete={remove} empty="No workshops yet. Add one, or import your workshop sheet." emptyIcon="presentation" />
+      <DataTable columns={columns} data={shown} rowKey={(w) => w.id} onRowClick={(w) => navigate(`/admin/workshops/${w.id}`)} onEdit={callingOnly ? undefined : setEditing} onDelete={callingOnly ? undefined : remove} empty="No workshops yet. Add one, or import your workshop sheet." emptyIcon="presentation" />
       <Pager total={rows.length} page={pageNo} onPage={setPageNo} />
       {editing && <WorkshopForm workshop={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>

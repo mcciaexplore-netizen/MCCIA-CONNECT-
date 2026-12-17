@@ -8,7 +8,7 @@ const labelOf = (key: string) => (key === FEEDBACK_COMMENTS ? FEEDBACK_COMMENTS_
 
 /** "Client Feedback" card: the star ratings and the Additional Suggestions once the client has answered, otherwise a button that emails them the feedback link. */
 export default function FeedbackCard({ ticket }: { ticket: Ticket }) {
-  const { mutate } = useData();
+  const { callingOnly, mutate } = useData();
   // The ratings the form asks for, in its order, then the Additional Suggestions (an older ticket's rating that was dropped from the form is not shown).
   const data = ticket.feedbackData;
   const entries = [...FEEDBACK_FIELDS.map((f) => f.key), FEEDBACK_COMMENTS].filter((key) => key in data).map((key): [string, string] => [key, data[key]]);
@@ -23,10 +23,10 @@ export default function FeedbackCard({ ticket }: { ticket: Ticket }) {
       {entries.length === 0 ? (
         <div className="flex items-center justify-between rounded-md bg-page px-4 py-3">
           <span className="text-ink-2">Awaiting feedback</span>
-          <div className="flex gap-2">
+          {!callingOnly && <div className="flex gap-2">
             <button className="btn" onClick={() => setAdding(true)}>Add Feedback</button>
             <button className="btn" onClick={sendRequest}>Send Request</button>
-          </div>
+          </div>}
         </div>
       ) : (
         <dl className="space-y-2">

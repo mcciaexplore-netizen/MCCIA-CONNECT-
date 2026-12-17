@@ -13,7 +13,7 @@ import type { CompanyRow } from '../../types';
 
 /** Every company with its coordinator and its numbers. A company's clients all share its coordinator; click one to see them. */
 export default function Companies() {
-  const { companies, getCoordinator, mutate } = useData();
+  const { companies, getCoordinator, callingOnly, mutate } = useData();
   const page = usePageData('companies');
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -63,7 +63,7 @@ export default function Companies() {
           <button className="btn btn-danger" onClick={removeSelected}>Delete</button>
         </SelectionBar>
       )}
-      <DataTable key={bulk.tableKey} selectable onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/companies/${c.id}`)} empty="No companies found." emptyIcon="users" />
+      <DataTable key={bulk.tableKey} selectable={!callingOnly} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/admin/companies/${c.id}`)} empty="No companies found." emptyIcon="users" />
       <Pager total={rows.length} page={pageNo} onPage={(next) => { setPageNo(next); bulk.clear(); }} />
     </div>
   );

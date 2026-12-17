@@ -14,7 +14,7 @@ const RECENT_TICKETS = 5;
 
 /** Slides in from the right when a coordinator's row is clicked: their numbers, clients and latest tickets. */
 export default function CoordinatorPanel({ coordinator: c, onClose }: { coordinator: Coordinator; onClose: () => void }) {
-  const { tickets, clients, sessions, getClient, mutate } = useData();
+  const { tickets, clients, sessions, getClient, callingOnly, mutate } = useData();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
 
@@ -35,6 +35,7 @@ export default function CoordinatorPanel({ coordinator: c, onClose }: { coordina
           <p className="text-base font-semibold">{c.name}</p>
           <p className="truncate text-ink-2">{c.email}</p>
           <p className="text-ink-2">{c.phone || 'No phone'}</p>
+          {c.callingOnly && <p className="text-primary">Calling only: takes no consultations</p>}
         </div>
         <span className={cn('ml-auto rounded-full px-2.5 py-0.5 text-xs font-medium', c.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-ink-2')}>{c.isActive ? 'Active' : 'Inactive'}</span>
       </div>
@@ -78,14 +79,14 @@ export default function CoordinatorPanel({ coordinator: c, onClose }: { coordina
         </ul>
       </section>
 
-      <button className="btn w-full" onClick={() => setEditing(true)}>Edit details or password</button>
-      <button
+      {!callingOnly && <button className="btn w-full" onClick={() => setEditing(true)}>Edit details or password</button>}
+      {!callingOnly && <button
         className={cn('btn w-full', c.isActive && 'btn-danger')}
         onClick={() => mutate('/api/coordinators', 'PATCH', { id: c.id, isActive: !c.isActive }, c.isActive ? 'Coordinator deactivated' : 'Coordinator activated')}
       >
         {c.isActive ? 'Deactivate coordinator' : 'Activate coordinator'}
-      </button>
-      {c.isActive && own.some((t) => isOpen(t.status)) && <p className="-mt-3 text-xs text-ink-3">Deactivating blocks their login. Their open tickets stay assigned until you reassign them.</p>}
+      </button>}
+      {!callingOnly && c.isActive && own.some((t) => isOpen(t.status)) && <p className="-mt-3 text-xs text-ink-3">Deactivating blocks their login. Their open tickets stay assigned until you reassign them.</p>}
     </Drawer>
   );
 }

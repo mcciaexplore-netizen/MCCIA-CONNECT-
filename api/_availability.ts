@@ -146,10 +146,10 @@ export async function ensureCoordinatorFree(
   if ((await clashesOf(coordinator.id, start, end, excludeBookingId)).length) throw new HttpError(409, `${who} already has a session at that time. Please pick another.`);
 }
 
-/** Every active coordinator who can take a session at [start, end): inside their own hours and with no other live session overlapping. */
+/** Every active coordinator (not those who only call) who can take a session at [start, end): inside their own hours and with no other live session overlapping. */
 export async function freeCoordinators(start: Date, end: Date, tz: string) {
   const [active, busy] = await Promise.all([
-    db.select().from(coordinators).where(eq(coordinators.isActive, true)).orderBy(asc(coordinators.name)),
+    db.select().from(coordinators).where(and(eq(coordinators.isActive, true), eq(coordinators.callingOnly, false))).orderBy(asc(coordinators.name)),
     db
       .select({ id: bookings.coordinatorId })
       .from(bookings)

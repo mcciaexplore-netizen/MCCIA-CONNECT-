@@ -11,7 +11,7 @@ type Editing = TextKey | 'member' | 'all' | null;
 
 /** The client's coordinator changes (assignments and reassignments) and the Assign / Reassign button. Admin only. */
 function CoordinatorHistory({ client }: { client: Client }) {
-  const { clients, companies, get, mutate } = useData();
+  const { clients, companies, callingOnly, get, mutate } = useData();
   const mobile = useIsMobile();
   const [history, setHistory] = useState<CoordinatorHistoryEntry[]>([]);
   const [reassigning, setReassigning] = useState(false);
@@ -26,7 +26,7 @@ function CoordinatorHistory({ client }: { client: Client }) {
       <hr className="my-4 border-line" />
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-2">Coordinator History</h3>
-        <button className="btn px-2 py-1 text-xs" onClick={() => setReassigning(true)}>{client.assignedCoordinatorId ? 'Reassign' : 'Assign'}</button>
+        {!callingOnly && <button className="btn px-2 py-1 text-xs" onClick={() => setReassigning(true)}>{client.assignedCoordinatorId ? 'Reassign' : 'Assign'}</button>}
       </div>
       {history.length === 0 ? (
         <p className="text-ink-3">No coordinator yet.</p>
@@ -87,10 +87,10 @@ function CoordinatorHistory({ client }: { client: Client }) {
 
 /**
  * Left column: click any property to edit it, then Save changes. Below it, the client's coordinator history.
- * Read-only (coordinators): plain values, no editing, no history.
+ * Read-only (coordinators): plain values, no editing; the history only for whoever sees everything.
  */
 export default function ContactPanel({ client, readOnly = false }: { client: Client; readOnly?: boolean }) {
-  const { mutate, getCoordinator, companies, settings } = useData();
+  const { mutate, getCoordinator, companies, seesAll, settings } = useData();
   const brand = settings.brand.name;
   const [draft, setDraft] = useState(toClientInput(client));
   const [editing, setEditing] = useState<Editing>(null);
@@ -162,7 +162,7 @@ export default function ContactPanel({ client, readOnly = false }: { client: Cli
             </div>
           );
         })}
-        {!readOnly && client.companyId && (
+        {seesAll && client.companyId && (
           <div>
             <dt className="text-xs text-ink-3">Company record</dt>
             <dd className="px-1"><Link className="text-primary hover:underline" to={`/admin/companies/${client.companyId}`}>All clients from {companies.find((c) => c.id === client.companyId)?.name ?? client.companyName} →</Link></dd>
@@ -185,7 +185,7 @@ export default function ContactPanel({ client, readOnly = false }: { client: Cli
         </div>
       )}
 
-      {!readOnly && <CoordinatorHistory client={client} />}
+      {seesAll && <CoordinatorHistory client={client} />}
     </aside>
   );
 }

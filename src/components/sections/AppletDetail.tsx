@@ -20,7 +20,7 @@ function Item({ label, children, full }: { label: string; children: ReactNode; f
 }
 
 /** Everything kept about one applet, read only, with Edit. */
-export default function AppletDetail({ applet: a, onEdit, onClose }: { applet: Applet; onEdit: () => void; onClose: () => void }) {
+export default function AppletDetail({ applet: a, onEdit, onClose }: { applet: Applet; onEdit?: () => void; onClose: () => void }) {
   return (
     <Modal title={a.companyName} onClose={onClose} wide>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
@@ -38,7 +38,7 @@ export default function AppletDetail({ applet: a, onEdit, onClose }: { applet: A
       </dl>
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" className="btn" onClick={onClose}>Close</button>
-        <button type="button" className="btn btn-primary" onClick={onEdit}>Edit</button>
+        {onEdit && <button type="button" className="btn btn-primary" onClick={onEdit}>Edit</button>}
       </div>
     </Modal>
   );

@@ -25,12 +25,12 @@ const ALL_TABS: [Tab, string][] = [['overview', 'Overview'], ['history', 'Histor
  */
 export default function ClientProfile() {
   const { clientId } = useParams();
-  const { clients, tickets, bookings, role, base, mutate } = useData();
+  const { clients, tickets, bookings, role, callingOnly, seesAll, base, mutate } = useData();
   const admin = role === 'super_admin';
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('overview');
   const [editing, setEditing] = useState(false);
-  const page = usePageData('clients', 'tickets', 'bookings', ...(admin ? (['companies'] as const) : []));
+  const page = usePageData('clients', 'tickets', 'bookings', ...(seesAll ? (['companies'] as const) : []));
 
   const client = clients.find((c) => c.id === clientId);
   const auditLogs = useEntityLogs(client ? [client.id, ...tickets.filter((t) => t.clientId === client.id).map((t) => t.id)] : [], admin && tab === 'history', tickets);
@@ -38,7 +38,7 @@ export default function ClientProfile() {
   if (!client) {
     return (
       <div className="card">
-        <EmptyState icon="users" message="Client not found." hint="They may not exist, or they are not assigned to you." action={{ label: admin ? 'Back to clients' : 'Back to my clients', onClick: () => navigate(`${base}/clients`) }} />
+        <EmptyState icon="users" message="Client not found." hint="They may not exist, or they are not assigned to you." action={{ label: seesAll ? 'Back to clients' : 'Back to my clients', onClick: () => navigate(`${base}/clients`) }} />
       </div>
     );
   }
@@ -61,7 +61,7 @@ export default function ClientProfile() {
       <ContactPanel key={client.id} client={client} readOnly={!admin} />
 
       <div className="min-w-0 flex-1 p-4 md:p-6">
-        <Link to={`${base}/clients`} className="text-primary hover:underline">← {admin ? 'All clients' : 'My clients'}</Link>
+        <Link to={`${base}/clients`} className="text-primary hover:underline">← {seesAll ? 'All clients' : 'My clients'}</Link>
         <div className="mb-4 mt-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <Avatar name={client.personName} size="lg" />
@@ -71,7 +71,7 @@ export default function ClientProfile() {
             </div>
           </div>
           <div className="flex gap-2">
-            <button className="btn" onClick={() => setEditing(true)}>Edit client</button>
+            {!callingOnly && <button className="btn" onClick={() => setEditing(true)}>Edit client</button>}
             {admin && <button className="btn btn-danger" onClick={remove}>Delete client</button>}
             {admin && <button className="btn btn-primary" onClick={() => navigate('/admin/create-booking', { state: { clientId: client.id } })}>+ Add Ticket</button>}
           </div>

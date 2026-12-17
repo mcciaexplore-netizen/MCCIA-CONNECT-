@@ -4,7 +4,7 @@ import { audit, db, HttpError, type AuthUser } from './_lib.js';
 import { norm } from './_excel.js';
 import { addSheet, importTemplate, readUpload } from './_excel_file.js';
 import { parseDate, splitTable } from './_import.js';
-import { appletValues, contactValues, participantValues, workshopCode } from './_sections.js';
+import { appletValues, callerInTurn, contactValues, participantValues, workshopCode } from './_sections.js';
 import { applets, callContacts, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
 import { CALL_LABELS, contactTitle, kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
 
@@ -79,7 +79,7 @@ const COLUMNS: Record<ExcelSection, Col[]> = {
     { header: 'Email', key: 'email', width: 28, hint: 'Optional.', aliases: ['Email ID', 'E-mail', 'Mail'] },
     { header: 'Designation', key: 'jobTitle', width: 18, hint: 'Optional.', aliases: ['Job Title'] },
     { header: 'Purpose', key: 'purpose', width: 24, hint: 'What they are interested in, e.g. Business Development, Research, Networking. Optional.', aliases: ['Interest', 'Interested In'] },
-    { header: 'Coordinator', key: 'coordinator', width: 22, hint: "Who calls them: the coordinator's name or email, as in Team. Empty = not given to anyone yet.", aliases: ['Assigned To', 'Caller'] },
+    { header: 'Coordinator', key: 'coordinator', width: 22, hint: "Who calls them: the coordinator's name or email, as in Team. Empty = whoever is set to Calling only, else nobody yet.", aliases: ['Assigned To', 'Caller'] },
     { header: 'Notes', key: 'notes', width: 36, hint: 'Optional. Anything the caller should know.', aliases: ['Remarks'] },
   ],
 };
@@ -264,7 +264,8 @@ export async function importSection(section: ExcelSection, user: AuthUser, base6
     );
     if (errors.length) return { added: 0, updated: 0, errors, workshops: 0 };
     const ok = parsed.filter((p) => p !== null);
-    const fresh = ok.filter((p) => !p.id).map((p) => ({ ...p.values, coordinatorId: p.coordinatorId ?? null }));
+    const inTurn = await callerInTurn(); // a new contact with an empty Coordinator cell goes to whoever only calls
+    const fresh = ok.filter((p) => !p.id).map((p) => ({ ...p.values, coordinatorId: p.coordinatorId ?? inTurn()?.id ?? null }));
     const changed = ok.filter((p) => p.id);
     for (let i = 0; i < fresh.length; i += 500) await db.insert(callContacts).values(fresh.slice(i, i + 500));
     for (let i = 0; i < changed.length; i += 100) {

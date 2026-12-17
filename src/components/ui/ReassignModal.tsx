@@ -50,7 +50,7 @@ export default function ReassignModal({ currentId, company, onConfirm, onClose }
           <label className="label">New coordinator *</label>
           <select className="input" required value={coordinatorId} onChange={(e) => setCoordinatorId(e.target.value)}>
             <option value="">Select…</option>
-            {coordinators.filter((c) => c.isActive && c.id !== currentId).map((c) => (
+            {coordinators.filter((c) => c.isActive && !c.callingOnly && c.id !== currentId).map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>

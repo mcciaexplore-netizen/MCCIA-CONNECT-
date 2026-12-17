@@ -53,6 +53,7 @@ export async function assignClient(
   if (!client) throw new HttpError(404, 'Client not found');
   const [coordinator] = await db.select().from(coordinators).where(eq(coordinators.id, coordinatorId));
   if (!coordinator?.isActive) throw new HttpError(400, 'Coordinator not found or inactive');
+  if (coordinator.callingOnly) throw new HttpError(400, `${coordinator.name} only does calling and does not take consultations`);
 
   const company = await companyOf(client);
   const members = await db.select().from(clients).where(eq(clients.companyId, company.id));
