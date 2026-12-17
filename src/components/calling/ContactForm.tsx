@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { useData } from '../../context/DataContext';
-import { normalizePhone, type CallContact } from '../../types';
+import { CALL_PURPOSES, contactTitle, normalizePhone, phonesOf, type CallContact } from '../../types';
 import Modal from '../ui/Modal';
 
-const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'notes'] as const;
-const same = (a: string, b: string) => (normalizePhone(a) ?? a.trim()) === (normalizePhone(b) ?? b.trim());
+const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'purpose', 'notes'] as const;
+const numbers = (phone: string) => phonesOf(phone).map((p) => normalizePhone(p) ?? p);
+const same = (a: string, b: string) => numbers(a).some((p) => numbers(b).includes(p));
 
-/** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (admins). A number that is already on the list is pointed out, not refused: colleagues can share one. */
+/** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (a name learned on the call, a corrected number). A number that is already on the list is pointed out, not refused: colleagues can share one. */
 export default function ContactForm({ contact, onClose }: { contact?: CallContact; onClose: () => void }) {
   const { calls, coordinators, getCoordinator, mutate, role } = useData();
   const active = coordinators.filter((c) => c.isActive);
@@ -30,14 +31,16 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
   };
 
   return (
-    <Modal title={contact ? `Edit ${contact.personName}` : 'Add contact'} onClose={onClose}>
+    <Modal title={contact ? 'Edit contact' : 'Add contact'} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          {field('personName', 'Name *', { required: true })}
+          {field('personName', 'Name')}
           {field('companyName', 'Company')}
-          {field('phone', 'Phone *', { type: 'tel', required: true })}
+          {field('phone', 'Phone', { type: 'tel', required: !value.personName.trim() && !value.companyName.trim(), placeholder: 'Two numbers: separate with /' })}
           {field('email', 'Email', { type: 'email' })}
           {field('jobTitle', 'Designation')}
+          {field('purpose', 'Purpose', { list: 'contact-purposes', placeholder: 'What are they interested in?' })}
+          <datalist id="contact-purposes">{CALL_PURPOSES.map((p) => <option key={p} value={p} />)}</datalist>
           {role === 'super_admin' && <div>
             <label className="label" htmlFor="contact-coordinator">Coordinator who calls</label>
             <select id="contact-coordinator" className="input" value={coordinatorId} onChange={(e) => setCoordinatorId(e.target.value)}>
@@ -46,7 +49,7 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
             </select>
           </div>}
         </div>
-        {twin && <p className="rounded-md border border-gold bg-gold-light px-3 py-2">This number is already on the list: {twin.personName}{twin.companyName && ` (${twin.companyName})`}, {getCoordinator(twin.coordinatorId)?.name ?? 'unassigned'}.</p>}
+        {twin && <p className="rounded-md border border-gold bg-gold-light px-3 py-2">This number is already on the list: {contactTitle(twin)}{twin.personName && twin.companyName && ` (${twin.companyName})`}, {getCoordinator(twin.coordinatorId)?.name ?? 'unassigned'}.</p>}
         <div>
           <label className="label" htmlFor="contact-notes">Notes for the caller</label>
           <textarea id="contact-notes" className="input min-h-20" value={value.notes} onChange={(e) => setValue({ ...value, notes: e.target.value })} />

@@ -25,7 +25,8 @@ export default function CallCards({ contacts, isDue, onOpen }: Props) {
             <CallBadge status={c.status} />
           </div>
           <div>
-            <p className="text-lg font-semibold tracking-wide">{c.phone}</p>
+            <p className="text-lg font-semibold tracking-wide">{c.phone || 'No number'}</p>
+            {c.purpose && <p className="truncate">{c.purpose}</p>}
             {c.email && <p className="truncate text-ink-2">{c.email}</p>}
           </div>
           <p className="line-clamp-2 min-h-10 text-ink-2">{c.lastComment || c.notes || 'No comments yet.'}</p>

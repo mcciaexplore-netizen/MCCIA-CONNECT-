@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needEmail, needString, optString, ownedBy, readBody, requireUser, slugify, UUID, type AuthUser } from './_lib.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
 import { applets, applications, callContacts, callLogs, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
-import { answerProblem, BOOKING_MODES, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, kindOfCode, MAX_CALL_COMMENT, normalizePhone, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
+import { answerProblem, BOOKING_MODES, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, contactTitle, kindOfCode, MAX_CALL_COMMENT, normalizePhone, phonesOf, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
 
 /**
  * The Applications, Applets, Workshops and Calling pages. They have no function of their own (Vercel Hobby allows 12): /api/applications,
@@ -307,14 +307,16 @@ const MAX_CALL_IDS = 100;
 
 /** A checked contact from the form or from a row of an imported file (everything but who calls them). */
 export const contactValues = (body: Record<string, unknown>) => {
-  const phone = needString(body.phone, 'Phone');
-  if (phone.replace(/\D/g, '').length < 6) throw new HttpError(400, `Phone "${phone}" is not a phone number`);
+  const phones = phonesOf(optString(body.phone));
+  for (const phone of phones) if (phone.replace(/\D/g, '').length < 6) throw new HttpError(400, `Phone "${phone}" is not a phone number`);
+  if (!phones.length && !optString(body.personName) && !optString(body.companyName)) throw new HttpError(400, 'Enter a name, a company or a phone number');
   return {
     companyName: optString(body.companyName) || null,
-    personName: needString(body.personName, 'Name'),
-    phone: normalizePhone(phone) ?? phone,
+    personName: optString(body.personName),
+    phone: phones.map((phone) => normalizePhone(phone) ?? phone).join(' / '),
     email: optString(body.email) ? needEmail(body.email) : null,
     jobTitle: optString(body.jobTitle) || null,
+    purpose: optString(body.purpose) || null,
     notes: optString(body.notes) || null,
   };
 };
@@ -373,7 +375,7 @@ async function callsApi(req: Request, method: Method, url: URL) {
     if (!comment && !CALL_COMMENT_OPTIONAL.includes(outcome)) throw new HttpError(400, 'Write a comment on how the call ended');
     if (comment && comment.length > MAX_CALL_COMMENT) throw new HttpError(400, `Keep the comment under ${MAX_CALL_COMMENT} characters`);
     const row = await recordCall(user, contact.id, { outcome, comment, followUpOn: day(body.followUpOn, 'Follow-up') });
-    await audit(user, 'call.logged', 'call', contact.id, undefined, { name: contact.personName, outcome: CALL_LABELS[outcome], comment });
+    await audit(user, 'call.logged', 'call', contact.id, undefined, { name: contactTitle(contact), outcome: CALL_LABELS[outcome], comment });
     return row;
   }
 
@@ -382,7 +384,19 @@ async function callsApi(req: Request, method: Method, url: URL) {
     const user = await requireUser(req);
     const caller = await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId);
     const [row] = await db.insert(callContacts).values({ ...contactValues(body), coordinatorId: caller?.id ?? null }).returning();
-    await audit(user, 'call.added', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
+    await audit(user, 'call.added', 'call', row.id, undefined, { name: contactTitle(row), coordinator: caller?.name ?? 'Nobody' });
+    return row;
+  }
+
+  // Editing: an admin any contact and who calls them; a coordinator the details of their own (a name learned on the call), never who calls them.
+  if (method === 'PATCH') {
+    const user = await requireUser(req);
+    const before = await ownContact(user, idOf(body, 'Contact'));
+    const coordinatorId = user.role === 'super_admin' ? ((await callerOf(body.coordinatorId))?.id ?? null) : before.coordinatorId;
+    const values = { ...contactValues(body), coordinatorId };
+    const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, before.id)).returning();
+    const changed = (Object.keys(values) as (keyof typeof values)[]).filter((key) => values[key] !== before[key]);
+    await audit(user, 'call.updated', 'call', row.id, Object.fromEntries(changed.map((key) => [key, before[key]])), Object.fromEntries(changed.map((key) => [key, values[key]])));
     return row;
   }
 
@@ -392,8 +406,8 @@ async function callsApi(req: Request, method: Method, url: URL) {
     const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
     if (!ids.length || ids.length > MAX_CALL_IDS || !ids.every((id) => UUID.test(id))) throw new HttpError(400, `Choose between 1 and ${MAX_CALL_IDS} contacts at a time`);
     if (method === 'DELETE') {
-      const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ name: callContacts.personName }); // their history goes with them (on delete cascade)
-      await audit(user, 'call.deleted', 'call', null, { contacts: gone.map((c) => c.name).join(', ') });
+      const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ personName: callContacts.personName, companyName: callContacts.companyName, phone: callContacts.phone }); // their history goes with them (on delete cascade)
+      await audit(user, 'call.deleted', 'call', null, { contacts: gone.map(contactTitle).join(', ') });
       return { count: gone.length };
     }
     const caller = await callerOf(body.coordinatorId);
@@ -402,13 +416,7 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return { count: moved.length };
   }
 
-  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
-  const caller = await callerOf(body.coordinatorId);
-  const values = { ...contactValues(body), coordinatorId: caller?.id ?? null };
-  const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, idOf(body, 'Contact'))).returning();
-  if (!row) throw new HttpError(404, 'Contact not found');
-  await audit(user, 'call.updated', 'call', row.id, undefined, { name: row.personName, coordinator: caller?.name ?? 'Nobody' });
-  return row;
+  throw new HttpError(405, 'Method not allowed');
 }
 
 /** Which section a request is for: ?section= (after the rewrite) or the path itself (/api/workshops). */

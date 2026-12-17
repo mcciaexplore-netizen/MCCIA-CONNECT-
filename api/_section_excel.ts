@@ -6,7 +6,7 @@ import { addSheet, importTemplate, readUpload } from './_excel_file.js';
 import { parseDate, splitTable } from './_import.js';
 import { appletValues, contactValues, participantValues, workshopCode } from './_sections.js';
 import { applets, callContacts, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
-import { CALL_LABELS, kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
+import { CALL_LABELS, contactTitle, kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
 
 /**
  * Excel export and bulk import for the Applets, Workshops and Calling pages, with fixed columns (for workshops: the studio's own sheet, one row per participant).
@@ -74,10 +74,11 @@ const COLUMNS: Record<ExcelSection, Col[]> = {
   ],
   calls: [
     { header: 'Company', key: 'companyName', width: 28, hint: 'Optional.', aliases: ['Company Name', 'Organisation', 'Organization'] },
-    { header: 'Name', key: 'personName', required: true, width: 24, hint: 'The person to call.', aliases: ['Contact Person', 'Contact Name', 'Person Name', 'Full Name', 'Client Name'] },
-    { header: 'Phone', key: 'phone', required: true, width: 16, hint: 'The number to call. The same name + phone again updates that contact.', aliases: ['Phone Number', 'Phone No', 'Ph Number', 'Ph No', 'Mobile', 'Mobile No', 'Mobile Number', 'Tel. / Mobile', 'Contact No', 'Contact Number', 'Contact'] },
+    { header: 'Name', key: 'personName', width: 24, hint: 'The person to call. A row needs a name, a company or a phone.', aliases: ['Contact Person', 'Contact Name', 'Person Name', 'Full Name', 'Client Name'] },
+    { header: 'Phone', key: 'phone', width: 24, hint: 'The number to call. Two numbers: separate with /. The same name + phone again updates that contact.', aliases: ['Phone Number', 'Phone No', 'Ph Number', 'Ph No', 'Mobile', 'Mobile No', 'Mobile Number', 'Tel. / Mobile', 'Contact No', 'Contact Number', 'Contact'] },
     { header: 'Email', key: 'email', width: 28, hint: 'Optional.', aliases: ['Email ID', 'E-mail', 'Mail'] },
     { header: 'Designation', key: 'jobTitle', width: 18, hint: 'Optional.', aliases: ['Job Title'] },
+    { header: 'Purpose', key: 'purpose', width: 24, hint: 'What they are interested in, e.g. Business Development, Research, Networking. Optional.', aliases: ['Interest', 'Interested In'] },
     { header: 'Coordinator', key: 'coordinator', width: 22, hint: "Who calls them: the coordinator's name or email, as in Team. Empty = not given to anyone yet.", aliases: ['Assigned To', 'Caller'] },
     { header: 'Notes', key: 'notes', width: 36, hint: 'Optional. Anything the caller should know.', aliases: ['Remarks'] },
   ],
@@ -110,7 +111,7 @@ export async function exportSection(section: ExcelSection, settings: AppSettings
       workbook,
       TAB.calls,
       [...COLUMNS.calls, { header: 'Status', width: 16 }, { header: 'Calls', width: 8 }, { header: 'Last Comment', width: 40 }, { header: 'Last Called', width: 22 }, { header: 'Follow-up On', width: 14 }],
-      contacts.map((c) => [c.companyName ?? '', c.personName, c.phone, c.email ?? '', c.jobTitle ?? '', (c.coordinatorId && nameOf.get(c.coordinatorId)) ?? '', c.notes ?? '', CALL_LABELS[c.status], c.callCount, c.lastComment ?? '', called(c.lastCalledAt), ddmmyyyy(c.followUpOn)]),
+      contacts.map((c) => [c.companyName ?? '', c.personName, c.phone, c.email ?? '', c.jobTitle ?? '', c.purpose ?? '', (c.coordinatorId && nameOf.get(c.coordinatorId)) ?? '', c.notes ?? '', CALL_LABELS[c.status], c.callCount, c.lastComment ?? '', called(c.lastCalledAt), ddmmyyyy(c.followUpOn)]),
     );
     count = contacts.length;
   } else if (section === 'participants') {
@@ -245,8 +246,8 @@ export async function importSection(section: ExcelSection, user: AuthUser, base6
 
   if (section === 'calls') {
     const team = await db.select().from(coordinators).where(eq(coordinators.isActive, true));
-    const keyOf = (c: { personName: string; phone: string }) => `${c.personName.trim().toLowerCase()}|${c.phone}`;
-    const existing = new Map((await db.select({ id: callContacts.id, personName: callContacts.personName, phone: callContacts.phone }).from(callContacts)).map((c) => [keyOf(c), c.id]));
+    const keyOf = (c: { personName: string; phone: string; companyName: string | null }) => `${contactTitle(c).trim().toLowerCase()}|${c.phone}`;
+    const existing = new Map((await db.select({ id: callContacts.id, personName: callContacts.personName, companyName: callContacts.companyName, phone: callContacts.phone }).from(callContacts)).map((c) => [keyOf(c), c.id]));
     const keys = columns.filter((c) => c.key !== 'coordinator' && at.get(c.key)! >= 0).map((c) => c.key); // an update changes only the columns the file has
     const seen = new Set<string>();
     const parsed = filled.map(({ excelRow, cells }) =>
@@ -256,7 +257,7 @@ export async function importSection(section: ExcelSection, user: AuthUser, base6
         const callers = wanted ? team.filter((c) => c.name.trim().toLowerCase() === wanted || c.email.toLowerCase() === wanted) : [];
         if (wanted && callers.length !== 1) throw new HttpError(400, callers.length ? `several coordinators are called "${cell(cells, 'coordinator')}": write the email instead` : `no active coordinator "${cell(cells, 'coordinator')}"`);
         const key = keyOf(values);
-        if (seen.has(key)) throw new HttpError(400, `${values.personName} (${values.phone}) is in the file twice`);
+        if (seen.has(key)) throw new HttpError(400, `${contactTitle(values)} (${values.phone || 'no phone'}) is in the file twice`);
         seen.add(key);
         return { values, coordinatorId: callers[0]?.id, id: existing.get(key) };
       }),

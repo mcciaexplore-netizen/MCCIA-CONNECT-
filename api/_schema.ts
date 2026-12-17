@@ -357,10 +357,11 @@ export const formResponses = pgTable('form_responses', {
 export const callContacts = pgTable('call_contacts', {
   id: id(),
   companyName: text('company_name'),
-  personName: text('person_name').notNull(),
-  phone: text('phone').notNull(), // 10 digits when it is an Indian number, otherwise as typed
+  personName: text('person_name').notNull(), // '' when the name is not known
+  phone: text('phone').notNull(), // 10 digits when it is an Indian number, otherwise as typed; several with ' / ' between them; '' when not known
   email: text('email'),
   jobTitle: text('job_title'),
+  purpose: text('purpose'), // what they are interested in: Business Development, Research ...
   notes: text('notes'),
   coordinatorId: uuid('coordinator_id').references(() => coordinators.id), // null = nobody's yet (only admins see it)
   status: text('status').$type<CallStatus>().notNull().default('new'),
