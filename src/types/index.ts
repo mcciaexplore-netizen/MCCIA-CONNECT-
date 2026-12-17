@@ -69,8 +69,8 @@ export const CALL_COMMENT_OPTIONAL: readonly CallOutcome[] = ['no_answer', 'not_
 export const CALL_PURPOSES = ['Business Development', 'Research', 'Networking', 'Finding Suppliers', 'Educational Purpose'] as const;
 /** A contact's numbers, one by one ("7350421076 / 8600810768" is two). */
 export const phonesOf = (phone: string) => phone.split(/[/;,]/).map((p) => p.trim()).filter(Boolean);
-/** What to call a contact: their name, else their company. */
-export const contactTitle = (c: { personName: string; companyName: string | null }) => c.personName || c.companyName || 'Name not known';
+/** Which contact it is, in a message or the audit log: their name, else their company, else their number. (The page itself leaves a missing name blank.) */
+export const contactTitle = (c: { personName: string; companyName: string | null; phone: string }) => c.personName || c.companyName || c.phone;
 export const MAX_CALL_COMMENT = 2000;
 
 export const WORKSHOP_STATUSES = ['scheduled', 'completed', 'cancelled'] as const;

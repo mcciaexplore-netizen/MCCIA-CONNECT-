@@ -7,7 +7,7 @@ const FIELDS = ['personName', 'companyName', 'phone', 'email', 'jobTitle', 'purp
 const numbers = (phone: string) => phonesOf(phone).map((p) => normalizePhone(p) ?? p);
 const same = (a: string, b: string) => numbers(a).some((p) => numbers(b).includes(p));
 
-/** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (admins). A number that is already on the list is pointed out, not refused: colleagues can share one. */
+/** Adds a person to call (a coordinator's own additions are theirs to call), or edits one (a name learned on the call, a corrected number). A number that is already on the list is pointed out, not refused: colleagues can share one. */
 export default function ContactForm({ contact, onClose }: { contact?: CallContact; onClose: () => void }) {
   const { calls, coordinators, getCoordinator, mutate, role } = useData();
   const active = coordinators.filter((c) => c.isActive);
@@ -31,7 +31,7 @@ export default function ContactForm({ contact, onClose }: { contact?: CallContac
   };
 
   return (
-    <Modal title={contact ? `Edit ${contactTitle(contact)}` : 'Add contact'} onClose={onClose}>
+    <Modal title={contact ? 'Edit contact' : 'Add contact'} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {field('personName', 'Name')}

@@ -388,13 +388,25 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return row;
   }
 
+  // Editing: an admin any contact and who calls them; a coordinator the details of their own (a name learned on the call), never who calls them.
+  if (method === 'PATCH') {
+    const user = await requireUser(req);
+    const before = await ownContact(user, idOf(body, 'Contact'));
+    const coordinatorId = user.role === 'super_admin' ? ((await callerOf(body.coordinatorId))?.id ?? null) : before.coordinatorId;
+    const values = { ...contactValues(body), coordinatorId };
+    const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, before.id)).returning();
+    const changed = (Object.keys(values) as (keyof typeof values)[]).filter((key) => values[key] !== before[key]);
+    await audit(user, 'call.updated', 'call', row.id, Object.fromEntries(changed.map((key) => [key, before[key]])), Object.fromEntries(changed.map((key) => [key, values[key]])));
+    return row;
+  }
+
   const user = await requireUser(req, 'super_admin');
   // { action: 'assign', ids, coordinatorId } and DELETE { ids }: for the rows ticked in the list.
   if (method === 'DELETE' || body.action === 'assign') {
     const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
     if (!ids.length || ids.length > MAX_CALL_IDS || !ids.every((id) => UUID.test(id))) throw new HttpError(400, `Choose between 1 and ${MAX_CALL_IDS} contacts at a time`);
     if (method === 'DELETE') {
-      const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ personName: callContacts.personName, companyName: callContacts.companyName }); // their history goes with them (on delete cascade)
+      const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ personName: callContacts.personName, companyName: callContacts.companyName, phone: callContacts.phone }); // their history goes with them (on delete cascade)
       await audit(user, 'call.deleted', 'call', null, { contacts: gone.map(contactTitle).join(', ') });
       return { count: gone.length };
     }
@@ -404,13 +416,7 @@ async function callsApi(req: Request, method: Method, url: URL) {
     return { count: moved.length };
   }
 
-  if (method !== 'PATCH') throw new HttpError(405, 'Method not allowed');
-  const caller = await callerOf(body.coordinatorId);
-  const values = { ...contactValues(body), coordinatorId: caller?.id ?? null };
-  const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, idOf(body, 'Contact'))).returning();
-  if (!row) throw new HttpError(404, 'Contact not found');
-  await audit(user, 'call.updated', 'call', row.id, undefined, { name: contactTitle(row), coordinator: caller?.name ?? 'Nobody' });
-  return row;
+  throw new HttpError(405, 'Method not allowed');
 }
 
 /** Which section a request is for: ?section= (after the rewrite) or the path itself (/api/workshops). */

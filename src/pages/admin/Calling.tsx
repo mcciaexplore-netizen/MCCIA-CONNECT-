@@ -56,7 +56,7 @@ export default function Calling() {
   };
 
   const columns: Column<CallContact>[] = [
-    { header: 'Name', cell: (c) => (c.personName ? <span className="font-medium">{c.personName}</span> : dash) },
+    { header: 'Name', cell: (c) => (<span className="font-medium">{c.personName}</span>) },
     { header: 'Company', cell: (c) => c.companyName || dash },
     { header: 'Phone', cell: (c) => (c.phone ? <span className="font-medium">{c.phone}</span> : <span className="text-ink-3">No number</span>) },
     { header: 'Purpose', cell: (c) => c.purpose || dash },
@@ -117,14 +117,14 @@ export default function Calling() {
       {isAdmin && bulk.ids.length > 0 && <CallBulkBar bulk={bulk} total={rows.length} />}
 
       {view === 'list' ? (
-        <DataTable key={bulk.tableKey} selectable={isAdmin} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => setOpenId(c.id)} onEdit={isAdmin ? setEditing : undefined} empty={empty} emptyIcon="phone" />
+        <DataTable key={bulk.tableKey} selectable={isAdmin} onSelectionChange={bulk.onSelectionChange} columns={columns} data={shown} rowKey={(c) => c.id} onRowClick={(c) => setOpenId(c.id)} onEdit={setEditing} empty={empty} emptyIcon="phone" />
       ) : shown.length ? (
         <CallCards contacts={shown} isDue={isDue} onOpen={(c) => setOpenId(c.id)} />
       ) : (
         <div className="card"><EmptyState icon="phone" message={empty} /></div>
       )}
       <Pager total={rows.length} page={pageNo} onPage={(next) => { setPageNo(next); bulk.clear(); }} />
-      {opened && <CallDrawer key={opened.id} contact={opened} onClose={() => setOpenId('')} />}
+      {opened && <CallDrawer key={opened.id} contact={opened} onEdit={() => { setEditing(opened); setOpenId(''); }} onClose={() => setOpenId('')} />}
       {editing && <ContactForm contact={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );

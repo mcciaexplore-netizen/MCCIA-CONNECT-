@@ -1,6 +1,6 @@
 import { useData } from '../../context/DataContext';
 import { cn, formatDate } from '../../lib/utils';
-import { contactTitle, type CallContact } from '../../types';
+import type { CallContact } from '../../types';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
 
@@ -19,8 +19,8 @@ export default function CallCards({ contacts, isDue, onOpen }: Props) {
         <li key={c.id} className={cn('card flex min-w-0 cursor-pointer flex-col gap-3 hover:border-primary', isDue(c) && 'border-gold')} onClick={() => onOpen(c)}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <button type="button" className="block max-w-full truncate text-left text-[15px] font-semibold hover:text-primary">{contactTitle(c)}</button>
-              <p className="truncate text-ink-2">{[c.jobTitle, c.personName && c.companyName].filter(Boolean).join(', ') || '—'}</p>
+              <button type="button" className="block max-w-full truncate text-left text-[15px] font-semibold hover:text-primary">{c.personName}</button>
+              <p className="truncate text-ink-2">{[c.jobTitle, c.companyName].filter(Boolean).join(', ') || '—'}</p>
             </div>
             <CallBadge status={c.status} />
           </div>

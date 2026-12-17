@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useData, usePageData } from '../../context/DataContext';
 import { errorMessage, formatDate, formatDateTime } from '../../lib/utils';
-import { contactTitle, phonesOf, type CallContact, type CallLog } from '../../types';
+import { phonesOf, type CallContact, type CallLog } from '../../types';
 import Drawer from '../ui/Drawer';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
 import CallLogForm from './CallLogForm';
 
 /** One person to call: their details, the buttons, the comment form, and every call so far (newest first). */
-export default function CallDrawer({ contact: c, onClose }: { contact: CallContact; onClose: () => void }) {
+export default function CallDrawer({ contact: c, onEdit, onClose }: { contact: CallContact; onEdit: () => void; onClose: () => void }) {
   const { base, get, role, getCoordinator, tickets } = useData();
   usePageData('tickets'); // a session booked with a colleague is the colleague's ticket: a coordinator gets no link to it
   const [logs, setLogs] = useState<CallLog[] | null>(null);
@@ -22,10 +22,10 @@ export default function CallDrawer({ contact: c, onClose }: { contact: CallConta
   useEffect(() => load(), [load]);
 
   return (
-    <Drawer title={contactTitle(c)} onClose={onClose}>
+    <Drawer title={c.personName || 'Contact'} onClose={onClose}>
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-3"><p className="text-xl font-semibold tracking-wide">{phonesOf(c.phone).map((p) => <a key={p} className="block hover:text-primary" href={`tel:${p.replace(/[^\d+]/g, '')}`}>{p}</a>)}{!c.phone && 'No number'}</p><CallBadge status={c.status} /></div>
-        <p className="text-ink-2">{[c.jobTitle, c.personName && c.companyName].filter(Boolean).join(', ')}</p>
+        <p className="text-ink-2">{[c.jobTitle, c.companyName].filter(Boolean).join(', ')}</p>
         {c.email && <a className="block break-all text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a>}
         {c.purpose && <p>Purpose: {c.purpose}</p>}
         {role === 'super_admin' && <p className="text-ink-2">Coordinator: {getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}</p>}
@@ -33,7 +33,7 @@ export default function CallDrawer({ contact: c, onClose }: { contact: CallConta
         {c.notes && <p className="whitespace-pre-wrap rounded-md bg-page p-3">{c.notes}</p>}
         {c.ticketId && tickets.some((t) => t.id === c.ticketId) && <Link className="text-primary hover:underline" to={`${base}/tickets/${c.ticketId}`}>Open the booked ticket</Link>}
       </div>
-      <CallActions contact={c} />
+      <div className="flex flex-wrap gap-2"><CallActions contact={c} /><button type="button" className="btn" onClick={onEdit}>Edit details</button></div>
       <CallLogForm contact={c} onSaved={load} />
       <section>
         <h3 className="mb-2 font-semibold">Call history</h3>
