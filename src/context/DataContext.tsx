@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { api, ApiError, errorMessage, setStudioZone } from '../lib/utils';
-import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type Client, type CompanyRow, type Coordinator, type CustomForm, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
+import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type CallContact, type Client, type CompanyRow, type Coordinator, type CustomForm, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
 
 /** Loaded for everyone as soon as they sign in. */
 interface Base {
@@ -24,9 +24,10 @@ interface Records {
   workshops: Workshop[]; // admin only: the workshop batches (W… Workshop, E… Mini Session)
   participants: Participant[]; // admin only: everyone registered for a workshop
   forms: CustomForm[]; // admin only: the forms built from scratch in the Form builder
+  calls: CallContact[]; // the people to phone: admins get everyone, a coordinator the ones given to them
 }
 
-const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants', forms: '/api/forms' };
+const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants', forms: '/api/forms', calls: '/api/calls' };
 export type Slice = keyof Records;
 
 const EMPTY_BASE: Base = { modules: [], coordinators: [], settings: DEFAULT_SETTINGS };
@@ -35,7 +36,7 @@ const EMPTY_BASE: Base = { modules: [], coordinators: [], settings: DEFAULT_SETT
 const AFTER: Record<string, { slices: Slice[]; base?: boolean }> = {
   '/api/tickets': { slices: ['tickets', 'bookings', 'clients'] },
   '/api/clients': { slices: ['clients', 'tickets', 'bookings', 'companies'] },
-  '/api/bookings': { slices: ['bookings', 'tickets', 'clients', 'companies', 'notifications'] },
+  '/api/bookings': { slices: ['bookings', 'tickets', 'clients', 'companies', 'notifications', 'calls'] },
   '/api/coordinators': { slices: [], base: true },
   '/api/modules': { slices: [], base: true },
   '/api/settings': { slices: [], base: true },
@@ -46,7 +47,8 @@ const AFTER: Record<string, { slices: Slice[]; base?: boolean }> = {
   '/api/workshops': { slices: ['workshops', 'participants'] },
   '/api/participants': { slices: ['participants'] },
   '/api/forms': { slices: ['forms'] },
-  '/api/excel': { slices: ['applets', 'workshops', 'participants'] }, // an Applets or Workshops import
+  '/api/calls': { slices: ['calls'] },
+  '/api/excel': { slices: ['applets', 'workshops', 'participants', 'calls'] }, // an Applets, Workshops or Calling import
 };
 
 // A person who was signed in last time has a hint kept here (never a secret). It lets the app ask for their data at the same moment
@@ -116,9 +118,9 @@ interface DataContextValue extends Base, Records {
   mutate: <T = unknown>(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown, success?: string) => Promise<T | null>;
   /**
    * Downloads an Excel file, generated fresh: every module's tab, just the given tickets, the audit log, the empty import file of a module (`template` = its id),
-   * the Applets / Workshops list (`section`; with `blank`, its empty import file), or a custom form's responses (`form` = its id).
+   * the Applets / Workshops / Calling list (`section`; with `blank`, its empty import file), or a custom form's responses (`form` = its id).
    */
-  exportExcel: (options?: { ids?: string[]; audit?: boolean; template?: string; section?: 'applets' | 'workshops' | 'participants'; blank?: boolean; form?: string }) => Promise<void>;
+  exportExcel: (options?: { ids?: string[]; audit?: boolean; template?: string; section?: 'applets' | 'workshops' | 'participants' | 'calls'; blank?: boolean; form?: string }) => Promise<void>;
   // used by usePageData
   want: (slices: Slice[]) => void;
   ready: Slice[];
@@ -313,6 +315,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     else if (path === '/api/coordinators' && (method === 'PATCH' || method === 'POST' || method === 'PUT') && 'email' in row) setBase((now) => ({ ...now, coordinators: upsert(now.coordinators, row as unknown as Coordinator).sort(byName) }));
     else if (path === '/api/modules' && (method === 'PATCH' || method === 'POST') && 'slug' in row) setBase((now) => ({ ...now, modules: upsert(now.modules, row as unknown as Module).sort(byName) }));
     else if (path === '/api/modules' && method === 'DELETE' && 'slug' in row) setBase((now) => ({ ...now, modules: now.modules.filter((m) => m.id !== row.id) }));
+    else if (path === '/api/calls' && 'callCount' in row) setRecords((now) => (now.calls ? { ...now, calls: upsert(now.calls, row as unknown as CallContact) } : now));
     else if (path === '/api/forms' && 'slug' in row)
       setRecords((now) => (now.forms ? { ...now, forms: method === 'DELETE' ? now.forms.filter((f) => f.id !== row.id) : upsert(now.forms, row as unknown as CustomForm).sort(byName) } : now));
     else if (path === '/api/settings' && method === 'PUT' && 'brand' in row) {
@@ -398,6 +401,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       workshops: records.workshops ?? NONE,
       participants: records.participants ?? NONE,
       forms: records.forms ?? NONE,
+      calls: records.calls ?? NONE,
       authLoading,
       user,
       role,

@@ -4,21 +4,21 @@ import { audit, db, HttpError, type AuthUser } from './_lib.js';
 import { norm } from './_excel.js';
 import { addSheet, importTemplate, readUpload } from './_excel_file.js';
 import { parseDate, splitTable } from './_import.js';
-import { appletValues, participantValues, workshopCode } from './_sections.js';
-import { applets, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
-import { kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
+import { appletValues, contactValues, participantValues, workshopCode } from './_sections.js';
+import { applets, callContacts, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
+import { CALL_LABELS, kindOfCode, WORKSHOP_KIND_LABELS, WORKSHOP_STATUS_LABELS, type AppSettings } from '../src/types/index.js';
 
 /**
- * Excel export and bulk import for the Applets and Workshops pages, with fixed columns (for workshops: the studio's own sheet, one row per participant).
+ * Excel export and bulk import for the Applets, Workshops and Calling pages, with fixed columns (for workshops: the studio's own sheet, one row per participant).
  * The export can be edited and imported again: an applet with the same company and applet name, or a participant of the same workshop with the
- * same name with the same phone (else email), is updated; anything else is added.
+ * same name with the same phone (else email), or a person to call with the same name and phone, is updated; anything else is added.
  * A file with a single bad row saves nothing: the answer lists every problem by its Excel row.
  */
-export const EXCEL_SECTIONS = ['applets', 'workshops', 'participants'] as const;
+export const EXCEL_SECTIONS = ['applets', 'workshops', 'participants', 'calls'] as const;
 export type ExcelSection = (typeof EXCEL_SECTIONS)[number];
 
 const MAX_ROWS = 3000;
-const TAB: Record<ExcelSection, string> = { applets: 'Applets', workshops: 'Participants', participants: 'Participants' };
+const TAB: Record<ExcelSection, string> = { applets: 'Applets', workshops: 'Participants', participants: 'Participants', calls: 'Calling' };
 
 interface Col {
   header: string;
@@ -72,6 +72,15 @@ const COLUMNS: Record<ExcelSection, Col[]> = {
     { header: 'Membership ID', key: 'membershipNo', width: 16, hint: 'For members, e.g. IA-14984. Optional.', aliases: ['Membership No', 'Membership Number', 'Member ID', 'Column 6'] },
     { header: 'Attendance', key: 'attendance', width: 14, hint: 'Present or Not Present.', aliases: ['Attended', 'Present'] },
   ],
+  calls: [
+    { header: 'Company', key: 'companyName', width: 28, hint: 'Optional.', aliases: ['Company Name', 'Organisation', 'Organization'] },
+    { header: 'Name', key: 'personName', required: true, width: 24, hint: 'The person to call.', aliases: ['Contact Person', 'Contact Name', 'Person Name', 'Full Name', 'Client Name'] },
+    { header: 'Phone', key: 'phone', required: true, width: 16, hint: 'The number to call. The same name + phone again updates that contact.', aliases: ['Phone Number', 'Phone No', 'Ph Number', 'Ph No', 'Mobile', 'Mobile No', 'Mobile Number', 'Tel. / Mobile', 'Contact No', 'Contact Number', 'Contact'] },
+    { header: 'Email', key: 'email', width: 28, hint: 'Optional.', aliases: ['Email ID', 'E-mail', 'Mail'] },
+    { header: 'Designation', key: 'jobTitle', width: 18, hint: 'Optional.', aliases: ['Job Title'] },
+    { header: 'Coordinator', key: 'coordinator', width: 22, hint: "Who calls them: the coordinator's name or email, as in Team. Empty = not given to anyone yet.", aliases: ['Assigned To', 'Caller'] },
+    { header: 'Notes', key: 'notes', width: 36, hint: 'Optional. Anything the caller should know.', aliases: ['Remarks'] },
+  ],
 };
 
 /** "member", "M", "yes" -> Member; "non member", "non-member", "NM", "no" -> Non Member; anything else as written. */
@@ -92,6 +101,18 @@ export async function exportSection(section: ExcelSection, settings: AppSettings
     const rows = (await db.select().from(applets).orderBy(asc(applets.companyName))).map((a) => [a.companyName, a.membership ?? '', a.membershipNo ?? '', a.contactName ?? '', a.phone ?? '', a.email ?? '', a.appletName ?? '', a.caseStudy ?? '', a.liveLink ?? '', ddmmyyyy(a.deployedOn), a.notes ?? '']);
     addSheet(workbook, TAB.applets, COLUMNS.applets, rows);
     count = rows.length;
+  } else if (section === 'calls') {
+    const [contacts, team] = await Promise.all([db.select().from(callContacts).orderBy(asc(callContacts.personName)), db.select({ id: coordinators.id, name: coordinators.name }).from(coordinators)]);
+    const nameOf = new Map(team.map((c) => [c.id, c.name]));
+    const called = (date: Date | null) => (date ? date.toLocaleString(settings.timezone.locale, { timeZone: settings.timezone.tz, dateStyle: 'medium', timeStyle: 'short' }) : '');
+    // The last columns are how the calling stands; an import of this file ignores them.
+    addSheet(
+      workbook,
+      TAB.calls,
+      [...COLUMNS.calls, { header: 'Status', width: 16 }, { header: 'Calls', width: 8 }, { header: 'Last Comment', width: 40 }, { header: 'Last Called', width: 22 }, { header: 'Follow-up On', width: 14 }],
+      contacts.map((c) => [c.companyName ?? '', c.personName, c.phone, c.email ?? '', c.jobTitle ?? '', (c.coordinatorId && nameOf.get(c.coordinatorId)) ?? '', c.notes ?? '', CALL_LABELS[c.status], c.callCount, c.lastComment ?? '', called(c.lastCalledAt), ddmmyyyy(c.followUpOn)]),
+    );
+    count = contacts.length;
   } else if (section === 'participants') {
     throw new HttpError(400, 'Export participants from the Workshops page');
   } else {
@@ -219,6 +240,38 @@ export async function importSection(section: ExcelSection, user: AuthUser, base6
       await db.batch([first, ...rest]);
     }
     await audit(user, 'participants.imported', 'workshop', workshop.id, undefined, { file: fileName.slice(0, 200), workshop: workshop.code, added: fresh.length, updated: changed.length });
+    return { added: fresh.length, updated: changed.length, errors, workshops: 0 };
+  }
+
+  if (section === 'calls') {
+    const team = await db.select().from(coordinators).where(eq(coordinators.isActive, true));
+    const keyOf = (c: { personName: string; phone: string }) => `${c.personName.trim().toLowerCase()}|${c.phone}`;
+    const existing = new Map((await db.select({ id: callContacts.id, personName: callContacts.personName, phone: callContacts.phone }).from(callContacts)).map((c) => [keyOf(c), c.id]));
+    const keys = columns.filter((c) => c.key !== 'coordinator' && at.get(c.key)! >= 0).map((c) => c.key); // an update changes only the columns the file has
+    const seen = new Set<string>();
+    const parsed = filled.map(({ excelRow, cells }) =>
+      check(excelRow, () => {
+        const values = contactValues(Object.fromEntries(columns.map((c) => [c.key, cell(cells, c.key)])));
+        const wanted = cell(cells, 'coordinator').toLowerCase();
+        const callers = wanted ? team.filter((c) => c.name.trim().toLowerCase() === wanted || c.email.toLowerCase() === wanted) : [];
+        if (wanted && callers.length !== 1) throw new HttpError(400, callers.length ? `several coordinators are called "${cell(cells, 'coordinator')}": write the email instead` : `no active coordinator "${cell(cells, 'coordinator')}"`);
+        const key = keyOf(values);
+        if (seen.has(key)) throw new HttpError(400, `${values.personName} (${values.phone}) is in the file twice`);
+        seen.add(key);
+        return { values, coordinatorId: callers[0]?.id, id: existing.get(key) };
+      }),
+    );
+    if (errors.length) return { added: 0, updated: 0, errors, workshops: 0 };
+    const ok = parsed.filter((p) => p !== null);
+    const fresh = ok.filter((p) => !p.id).map((p) => ({ ...p.values, coordinatorId: p.coordinatorId ?? null }));
+    const changed = ok.filter((p) => p.id);
+    for (let i = 0; i < fresh.length; i += 500) await db.insert(callContacts).values(fresh.slice(i, i + 500));
+    for (let i = 0; i < changed.length; i += 100) {
+      // An empty Coordinator cell leaves the contact with whoever has it.
+      const [first, ...rest] = changed.slice(i, i + 100).map((p) => db.update(callContacts).set({ ...Object.fromEntries(keys.map((k) => [k, p.values[k as keyof typeof p.values]])), ...(p.coordinatorId && { coordinatorId: p.coordinatorId }) }).where(eq(callContacts.id, p.id!)));
+      await db.batch([first, ...rest]);
+    }
+    await audit(user, 'calls.imported', 'call', null, undefined, { file: fileName.slice(0, 200), added: fresh.length, updated: changed.length });
     return { added: fresh.length, updated: changed.length, errors, workshops: 0 };
   }
 

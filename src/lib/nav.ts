@@ -43,6 +43,7 @@ export const NAV: Record<Role, NavSection[]> = {
         { to: '/admin/settings', label: 'Settings' },
       ],
     },
+    { title: 'Calling', icon: 'phone', items: [{ to: '/admin/calling', label: 'Calling' }] },
   ],
   coordinator: [
     { title: 'Dashboard', icon: 'grid', items: [{ to: '/coordinator/dashboard', label: 'Dashboard' }] },
@@ -66,6 +67,7 @@ export const NAV: Record<Role, NavSection[]> = {
     { title: 'Applications', icon: 'apps', items: [{ to: '/coordinator/applications', label: 'Applications' }] },
     { title: 'Pre-Dev Briefs', icon: 'document', items: [{ to: '/coordinator/predev-briefs', label: 'Pre-Dev Briefs' }] },
     { title: 'Account', icon: 'settings', items: [{ to: '/coordinator/account', label: 'Change password' }] },
+    { title: 'Calling', icon: 'phone', items: [{ to: '/coordinator/calling', label: 'My calls' }] },
   ],
 };
 

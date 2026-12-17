@@ -6,6 +6,7 @@ import { assignClient } from './_assign.js';
 import { companyIdOf, findCompany } from './_companies.js';
 import { updateSheet } from './_live_excel.js';
 import { nextRowNumber } from './_excel.js';
+import { markContactBooked } from './_sections.js';
 import { sendMail, sendWhatsApp } from './_integrations.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
 import { adminCopy, clientConfirmation, clientRescheduled, coordinatorNotice, coordinatorRescheduled, formatWhen } from './_mail.js';
@@ -354,6 +355,8 @@ export default handler({
     // The booking stands, so the turn moves on to whoever follows this coordinator. A failure here never undoes the booking.
     if (autoAssigned) await recordTurn(coordinator).catch((e) => console.error('Recording the assignment turn failed:', e));
     await audit(actor, 'booking.created', 'ticket', ticketId, undefined, { ticket: ticketNumber, module: module.name, client: clientInput.personName, startsAt: start.toISOString(), mode });
+    // Booked from the Calling page: the contact is marked Booked. A failure here never undoes the booking.
+    if (user && typeof body.callContactId === 'string' && body.callContactId) await markContactBooked(user, body.callContactId, ticketId, ticketNumber, module.name).catch((e) => console.error('Marking the contact as booked failed:', e));
     if (standIn) {
       await audit(actor, 'booking.temporary_coordinator', 'ticket', ticketId, undefined, {
         message: `Booking assigned to ${coordinator.name} because ${standIn.name} was unavailable`,

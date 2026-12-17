@@ -1,5 +1,5 @@
 import type { InferSelectModel } from 'drizzle-orm';
-import type { adminNotifications, applets, applications, auditLogs, bookings, clients, companies, coordinators, customForms, formResponses, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
+import type { adminNotifications, applets, applications, auditLogs, bookings, callContacts, callLogs, clients, companies, coordinators, customForms, formResponses, modules, slotConfig, tickets, workshopParticipants, workshops } from '../../api/_schema';
 
 // ---------- constants shared by the browser and the API ----------
 
@@ -58,6 +58,15 @@ export const PARTICIPANT_SUGGESTIONS = {
   membership: ['Member', 'Non Member'],
   deploymentStatus: ['Deployed', 'In progress', 'Did not try'],
 } as const;
+/** How a call ended (Calling page). A contact's status is its last outcome, or 'new' before the first call. */
+export const CALL_OUTCOMES = ['interested', 'not_interested', 'call_back', 'no_answer', 'wrong_number', 'booked'] as const;
+export type CallOutcome = (typeof CALL_OUTCOMES)[number];
+export type CallStatus = 'new' | CallOutcome;
+export const CALL_LABELS: Record<CallStatus, string> = { new: 'Not called', interested: 'Interested', not_interested: 'Not interested', call_back: 'Call back later', no_answer: 'No answer', wrong_number: 'Wrong number', booked: 'Booked' };
+/** Nobody was spoken to, so there may be nothing to write down; every other outcome needs a comment. */
+export const CALL_COMMENT_OPTIONAL: readonly CallOutcome[] = ['no_answer', 'wrong_number'];
+export const MAX_CALL_COMMENT = 2000;
+
 export const WORKSHOP_STATUSES = ['scheduled', 'completed', 'cancelled'] as const;
 export type WorkshopStatus = (typeof WORKSHOP_STATUSES)[number];
 export const WORKSHOP_STATUS_LABELS: Record<WorkshopStatus, string> = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled' };
@@ -415,6 +424,8 @@ export type Application = Wire<InferSelectModel<typeof applications>>;
 export type Workshop = Wire<InferSelectModel<typeof workshops>>;
 export type Participant = Wire<InferSelectModel<typeof workshopParticipants>>;
 export type Applet = Wire<InferSelectModel<typeof applets>>;
+export type CallContact = Wire<InferSelectModel<typeof callContacts>>;
+export type CallLog = Wire<InferSelectModel<typeof callLogs>>;
 /** A form built from scratch in the Form builder, with how many answers it has had (GET /api/forms). */
 export type CustomForm = Wire<InferSelectModel<typeof customForms>> & { responseCount: number };
 export type FormResponse = Wire<InferSelectModel<typeof formResponses>>;

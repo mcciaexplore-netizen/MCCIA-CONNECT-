@@ -9,7 +9,7 @@ import ReviewStep from '../../components/booking/ReviewStep';
 import StepIndicator from '../../components/booking/StepIndicator';
 import SlotPicker from '../../components/ui/SlotPicker';
 import { api, toClientInput } from '../../lib/utils';
-import { BLANK_CLIENT, EMAIL_PATTERN, type BookingConflict, type BookingMode, type BookingResult, type Client } from '../../types';
+import { BLANK_CLIENT, EMAIL_PATTERN, normalizePhone, type BookingConflict, type BookingMode, type BookingResult, type CallContact, type Client } from '../../types';
 
 const STEPS = ['Client', 'Module', 'Details', 'Slot', 'Coordinator', 'Confirm'];
 const MAX_MATCHES = 6;
@@ -25,12 +25,17 @@ export default function CreateBooking() {
   const page = usePageData('clients');
   const navigate = useNavigate();
   // "+ Add Ticket" on a client's profile arrives here with that client already chosen.
-  const preselected = (useLocation().state as { clientId?: string } | null)?.clientId ?? '';
+  // "Book" on the Calling page arrives with that person: their own client record when there is one, otherwise a new client filled in with what is known.
+  const state = useLocation().state as { clientId?: string; contact?: CallContact } | null;
+  const contact = state?.contact;
+  const preselected = state?.clientId ?? '';
 
-  const [step, setStep] = useState(preselected ? 2 : 1);
+  const [step, setStep] = useState(preselected || contact ? 2 : 1);
   const [search, setSearch] = useState('');
   const [existingId, setExistingId] = useState(preselected); // '' = a new client, typed in step 3
-  const [fresh, setFresh] = useState(BLANK_CLIENT);
+  const [fresh, setFresh] = useState(() =>
+    contact ? { ...BLANK_CLIENT, companyName: contact.companyName ?? '', personName: contact.personName, phone: contact.phone, email: contact.email ?? '', jobTitle: contact.jobTitle ?? '', acquisitionFrom: 'Cold Call' } : BLANK_CLIENT,
+  );
   const [moduleId, setModuleId] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<BookingMode>('online');
@@ -40,6 +45,13 @@ export default function CreateBooking() {
   const [submitting, setSubmitting] = useState(false);
   const [freeIds, setFreeIds] = useState<string[] | null>(null); // who is free at the chosen slot; null = not known yet
   const [checking, setChecking] = useState(false);
+
+  // Once the clients are here: is the person from the Calling page one of them? By email, or by name and phone when the list has no email for them.
+  useEffect(() => {
+    if (!contact || page.loading) return;
+    const found = clients.find((c) => (contact.email ? c.email.toLowerCase() === contact.email.toLowerCase() : normalizePhone(c.phone) === normalizePhone(contact.phone) && c.personName.trim().toLowerCase() === contact.personName.trim().toLowerCase()));
+    if (found) setExistingId(found.id);
+  }, [page.loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const existing = clients.find((c) => c.id === existingId);
   const client = existing ? toClientInput(existing) : fresh;
@@ -102,7 +114,7 @@ export default function CreateBooking() {
 
   const confirm = async () => {
     setSubmitting(true);
-    const result = await mutate<BookingResult>('/api/bookings', 'POST', { moduleId, startsAt, mode, coordinatorId, client, answers }, 'Booking created');
+    const result = await mutate<BookingResult>('/api/bookings', 'POST', { moduleId, startsAt, mode, coordinatorId, client, answers, callContactId: contact?.id }, 'Booking created');
     if (result) return navigate(`${isCoordinator ? '/coordinator' : '/admin'}/tickets/${result.ticketId}`);
     // The time may have just been taken, so show a fresh list.
     setStartsAt('');
