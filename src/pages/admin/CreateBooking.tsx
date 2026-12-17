@@ -8,7 +8,7 @@ import ReviewStep from '../../components/booking/ReviewStep';
 import StepIndicator from '../../components/booking/StepIndicator';
 import SlotPicker from '../../components/ui/SlotPicker';
 import { api, toClientInput } from '../../lib/utils';
-import { BLANK_CLIENT, EMAIL_PATTERN, normalizePhone, type BookingMode, type BookingResult, type CallContact, type Client, type Coordinator } from '../../types';
+import { BLANK_CLIENT, EMAIL_PATTERN, normalizePhone, phonesOf, type BookingMode, type BookingResult, type CallContact, type Client, type Coordinator } from '../../types';
 
 const STEPS = ['Client', 'Module', 'Details', 'Slot', 'Coordinator', 'Confirm'];
 const MAX_MATCHES = 6;
@@ -32,7 +32,7 @@ export default function CreateBooking() {
   const [search, setSearch] = useState('');
   const [existingId, setExistingId] = useState(preselected); // '' = a new client, typed in step 3
   const [fresh, setFresh] = useState(() =>
-    contact ? { ...BLANK_CLIENT, companyName: contact.companyName ?? '', personName: contact.personName, phone: contact.phone, email: contact.email ?? '', jobTitle: contact.jobTitle ?? '', acquisitionFrom: 'Cold Call' } : BLANK_CLIENT,
+    contact ? { ...BLANK_CLIENT, companyName: contact.companyName ?? '', personName: contact.personName, phone: phonesOf(contact.phone)[0] ?? '', email: contact.email ?? '', jobTitle: contact.jobTitle ?? '', acquisitionFrom: 'Cold Call' } : BLANK_CLIENT,
   );
   const [moduleId, setModuleId] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -47,7 +47,7 @@ export default function CreateBooking() {
   // Once the clients are here: is the person from the Calling page one of them? By email, or by name and phone when the list has no email for them.
   useEffect(() => {
     if (!contact || page.loading) return;
-    const found = clients.find((c) => (contact.email ? c.email.toLowerCase() === contact.email.toLowerCase() : normalizePhone(c.phone) === normalizePhone(contact.phone) && c.personName.trim().toLowerCase() === contact.personName.trim().toLowerCase()));
+    const found = clients.find((c) => (contact.email ? c.email.toLowerCase() === contact.email.toLowerCase() : contact.phone && phonesOf(contact.phone).some((p) => normalizePhone(p) === normalizePhone(c.phone)) && c.personName.trim().toLowerCase() === contact.personName.trim().toLowerCase()));
     if (found) setExistingId(found.id);
   }, [page.loading]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useData, usePageData } from '../../context/DataContext';
 import { errorMessage, formatDate, formatDateTime } from '../../lib/utils';
-import type { CallContact, CallLog } from '../../types';
+import { contactTitle, phonesOf, type CallContact, type CallLog } from '../../types';
 import Drawer from '../ui/Drawer';
 import CallActions from './CallActions';
 import CallBadge from './CallBadge';
@@ -22,11 +22,12 @@ export default function CallDrawer({ contact: c, onClose }: { contact: CallConta
   useEffect(() => load(), [load]);
 
   return (
-    <Drawer title={c.personName} onClose={onClose}>
+    <Drawer title={contactTitle(c)} onClose={onClose}>
       <div className="space-y-1">
-        <div className="flex items-center justify-between gap-3"><p className="text-xl font-semibold tracking-wide">{c.phone}</p><CallBadge status={c.status} /></div>
-        <p className="text-ink-2">{[c.jobTitle, c.companyName].filter(Boolean).join(', ')}</p>
+        <div className="flex items-center justify-between gap-3"><p className="text-xl font-semibold tracking-wide">{phonesOf(c.phone).map((p) => <a key={p} className="block hover:text-primary" href={`tel:${p.replace(/[^\d+]/g, '')}`}>{p}</a>)}{!c.phone && 'No number'}</p><CallBadge status={c.status} /></div>
+        <p className="text-ink-2">{[c.jobTitle, c.personName && c.companyName].filter(Boolean).join(', ')}</p>
         {c.email && <a className="block break-all text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a>}
+        {c.purpose && <p>Purpose: {c.purpose}</p>}
         {role === 'super_admin' && <p className="text-ink-2">Coordinator: {getCoordinator(c.coordinatorId)?.name ?? 'Unassigned'}</p>}
         {c.followUpOn && <p className="text-ink-2">Follow up on {formatDate(`${c.followUpOn}T12:00:00Z`)}</p>}
         {c.notes && <p className="whitespace-pre-wrap rounded-md bg-page p-3">{c.notes}</p>}

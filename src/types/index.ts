@@ -59,12 +59,18 @@ export const PARTICIPANT_SUGGESTIONS = {
   deploymentStatus: ['Deployed', 'In progress', 'Did not try'],
 } as const;
 /** How a call ended (Calling page). A contact's status is its last outcome, or 'new' before the first call. */
-export const CALL_OUTCOMES = ['interested', 'not_interested', 'call_back', 'no_answer', 'wrong_number', 'booked'] as const;
+export const CALL_OUTCOMES = ['picked', 'no_answer', 'not_connected', 'call_back', 'interested', 'not_interested', 'wrong_number', 'booked'] as const;
 export type CallOutcome = (typeof CALL_OUTCOMES)[number];
 export type CallStatus = 'new' | CallOutcome;
-export const CALL_LABELS: Record<CallStatus, string> = { new: 'Not called', interested: 'Interested', not_interested: 'Not interested', call_back: 'Call back later', no_answer: 'No answer', wrong_number: 'Wrong number', booked: 'Booked' };
+export const CALL_LABELS: Record<CallStatus, string> = { new: 'Not called', picked: 'Picked', no_answer: 'Not picked', not_connected: 'Not connected', call_back: 'Call back', interested: 'Interested', not_interested: 'Not interested', wrong_number: 'Wrong number', booked: 'Booked' };
 /** Nobody was spoken to, so there may be nothing to write down; every other outcome needs a comment. */
-export const CALL_COMMENT_OPTIONAL: readonly CallOutcome[] = ['no_answer', 'wrong_number'];
+export const CALL_COMMENT_OPTIONAL: readonly CallOutcome[] = ['no_answer', 'not_connected', 'wrong_number'];
+/** What a contact may be interested in: suggestions, any other text is fine. */
+export const CALL_PURPOSES = ['Business Development', 'Research', 'Networking', 'Finding Suppliers', 'Educational Purpose'] as const;
+/** A contact's numbers, one by one ("7350421076 / 8600810768" is two). */
+export const phonesOf = (phone: string) => phone.split(/[/;,]/).map((p) => p.trim()).filter(Boolean);
+/** What to call a contact: their name, else their company. */
+export const contactTitle = (c: { personName: string; companyName: string | null }) => c.personName || c.companyName || 'Name not known';
 export const MAX_CALL_COMMENT = 2000;
 
 export const WORKSHOP_STATUSES = ['scheduled', 'completed', 'cancelled'] as const;

@@ -18,7 +18,7 @@ import { CALL_LABELS, CALL_OUTCOMES, type CallContact, type CallStatus } from '.
 
 const STATUSES: CallStatus[] = ['new', ...CALL_OUTCOMES];
 /** Who to call next, below the follow-ups that are due: not called yet, then those to try again, then the rest. */
-const ORDER: Record<CallStatus, number> = { new: 1, call_back: 2, no_answer: 2, interested: 3, booked: 4, not_interested: 5, wrong_number: 5 };
+const ORDER: Record<CallStatus, number> = { new: 1, call_back: 2, no_answer: 2, not_connected: 2, picked: 3, interested: 3, booked: 4, not_interested: 5, wrong_number: 5 };
 const dash = <span className="text-ink-3">—</span>;
 
 /** The people to phone, as a list or as cards. Admins keep the list and see everyone's; a coordinator sees, adds and calls their own. */
@@ -30,6 +30,7 @@ export default function Calling() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CallStatus | 'due' | ''>('');
   const [caller, setCaller] = useState(''); // '' = everyone, 'none' = unassigned
+  const [purpose, setPurpose] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [openId, setOpenId] = useState('');
   const [editing, setEditing] = useState<CallContact | 'new' | null>(null);
@@ -39,11 +40,12 @@ export default function Calling() {
   const rank = (c: CallContact) => (isDue(c) ? 0 : ORDER[c.status]);
   const query = search.trim().toLowerCase();
   const rows = calls
-    .filter((c) => (!status || (status === 'due' ? isDue(c) : c.status === status)) && (!caller || (c.coordinatorId ?? 'none') === caller))
-    .filter((c) => !query || `${c.personName} ${c.companyName ?? ''} ${c.phone} ${c.email ?? ''} ${c.lastComment ?? ''}`.toLowerCase().includes(query))
+    .filter((c) => (!status || (status === 'due' ? isDue(c) : c.status === status)) && (!caller || (c.coordinatorId ?? 'none') === caller) && (!purpose || c.purpose === purpose))
+    .filter((c) => !query || `${c.personName} ${c.companyName ?? ''} ${c.phone} ${c.email ?? ''} ${c.purpose ?? ''} ${c.notes ?? ''} ${c.lastComment ?? ''}`.toLowerCase().includes(query))
     .sort((a, b) => rank(a) - rank(b));
   const { rows: shown } = pageOf(rows, pageNo);
   const bulk = useBulk(rows, shown);
+  const purposes = [...new Set(calls.flatMap((c) => c.purpose ?? []))].sort();
   const opened = calls.find((c) => c.id === openId);
   const count = (s: CallStatus) => calls.filter((c) => c.status === s).length;
   /** Any change of what is shown starts at page 1 with nothing ticked. */
@@ -54,9 +56,10 @@ export default function Calling() {
   };
 
   const columns: Column<CallContact>[] = [
-    { header: 'Name', cell: (c) => <span className="font-medium">{c.personName}</span> },
+    { header: 'Name', cell: (c) => (c.personName ? <span className="font-medium">{c.personName}</span> : dash) },
     { header: 'Company', cell: (c) => c.companyName || dash },
-    { header: 'Phone', cell: (c) => <span className="font-medium">{c.phone}</span> },
+    { header: 'Phone', cell: (c) => (c.phone ? <span className="font-medium">{c.phone}</span> : <span className="text-ink-3">No number</span>) },
+    { header: 'Purpose', cell: (c) => c.purpose || dash },
     { header: 'Status', cell: (c) => <CallBadge status={c.status} /> },
     { header: 'Last comment', cell: (c) => c.lastComment || dash },
     { header: 'Calls', cell: (c) => c.callCount },
@@ -94,6 +97,10 @@ export default function Calling() {
           <option value="">All statuses</option>
           <option value="due">Follow-up due</option>
           {STATUSES.map((s) => <option key={s} value={s}>{CALL_LABELS[s]}</option>)}
+        </select>
+        <select className="input w-auto max-w-56" aria-label="Purpose" value={purpose} onChange={(e) => show(() => setPurpose(e.target.value))}>
+          <option value="">All purposes</option>
+          {purposes.map((p) => <option key={p}>{p}</option>)}
         </select>
         {isAdmin && (
           <select className="input w-auto" aria-label="Coordinator" value={caller} onChange={(e) => show(() => setCaller(e.target.value))}>
