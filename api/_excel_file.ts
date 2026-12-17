@@ -168,9 +168,27 @@ function parseCsv(text: string): string[][] {
  * result is row n+1 of the sheet, empty rows included. `base64` is the file's content.
  */
 export async function readUpload(base64: string, fileName: string, preferred: string[], sheet?: number) {
+  const { csv, workbook } = await openUpload(base64, fileName);
+  if (csv) return { sheets: [fileName], sheet: 0, table: csv };
+  const names = workbook.worksheets.map((w) => w.name);
+  const chosen = sheet ?? Math.max(0, names.findIndex((name) => preferred.some((p) => norm(p) === norm(name))));
+  const worksheet = workbook.worksheets[chosen];
+  if (!worksheet) throw new HttpError(400, 'That sheet is not in the file');
+  return { sheets: names, sheet: chosen, table: tableOf(worksheet) };
+}
+
+/** Every visible sheet of an uploaded .xlsx (or the one table of a .csv), as text. */
+export async function readAllSheets(base64: string, fileName: string): Promise<{ name: string; table: string[][] }[]> {
+  const { csv, workbook } = await openUpload(base64, fileName);
+  if (csv) return [{ name: fileName, table: csv }];
+  return workbook.worksheets.filter((w) => w.state === 'visible').map((w) => ({ name: w.name, table: tableOf(w) }));
+}
+
+/** An uploaded file opened: a .csv as its rows, an .xlsx as a workbook. */
+async function openUpload(base64: string, fileName: string): Promise<{ csv: string[][]; workbook?: undefined } | { csv?: undefined; workbook: ExcelJS.Workbook }> {
   const buffer = Buffer.from(base64, 'base64');
   if (!buffer.length) throw new HttpError(400, 'The file is empty');
-  if (/\.csv$/i.test(fileName)) return { sheets: [fileName], sheet: 0, table: parseCsv(buffer.toString('utf8').replace(/^\uFEFF/, '')) };
+  if (/\.csv$/i.test(fileName)) return { csv: parseCsv(buffer.toString('utf8').replace(/^\uFEFF/, '')) };
   if (!/\.xlsx$/i.test(fileName)) throw new HttpError(400, 'Choose an Excel (.xlsx) or a CSV file. An older .xls file: open it in Excel and save it as .xlsx first.');
 
   const workbook = new ExcelJS.Workbook();
@@ -179,10 +197,10 @@ export async function readUpload(base64: string, fileName: string, preferred: st
   } catch {
     throw new HttpError(400, 'This file could not be read as an Excel workbook');
   }
-  const names = workbook.worksheets.map((w) => w.name);
-  const chosen = sheet ?? Math.max(0, names.findIndex((name) => preferred.some((p) => norm(p) === norm(name))));
-  const worksheet = workbook.worksheets[chosen];
-  if (!worksheet) throw new HttpError(400, 'That sheet is not in the file');
+  return { workbook };
+}
+
+function tableOf(worksheet: ExcelJS.Worksheet) {
   if (worksheet.rowCount > 20_000) throw new HttpError(400, 'The sheet has too many rows to import in one go: split it and import the parts one after the other.');
 
   const table: string[][] = [];
@@ -193,5 +211,5 @@ export async function readUpload(base64: string, fileName: string, preferred: st
     });
     table.push(Array.from(cells, (cell) => cell ?? ''));
   }
-  return { sheets: names, sheet: chosen, table };
+  return table;
 }

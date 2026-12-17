@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { api, ApiError, errorMessage, setStudioZone } from '../lib/utils';
-import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type CallContact, type Client, type CompanyRow, type Coordinator, type CustomForm, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
+import { DEFAULT_SETTINGS, type AdminNotification, type Applet, type Application, type AppSettings, type Booking, type CallCard, type CallContact, type Client, type CompanyRow, type Coordinator, type CustomForm, type Module, type Role, type Session, type Participant, type SlotConfig, type Ticket, type Workshop } from '../types';
 
 /** Loaded for everyone as soon as they sign in. */
 interface Base {
@@ -25,9 +25,10 @@ interface Records {
   participants: Participant[]; // admin only: everyone registered for a workshop
   forms: CustomForm[]; // admin only: the forms built from scratch in the Form builder
   calls: CallContact[]; // the people to phone: admins get everyone, a coordinator the ones given to them
+  callCards: CallCard[]; // the Calling page's cards
 }
 
-const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants', forms: '/api/forms', calls: '/api/calls' };
+const RECORD_PATHS: Record<keyof Records, string> = { tickets: '/api/tickets', clients: '/api/clients', bookings: '/api/bookings', slotConfigs: '/api/slots', companies: '/api/clients?companies=1', notifications: '/api/audit-logs?notifications=1', applications: '/api/applications', applets: '/api/applets', workshops: '/api/workshops', participants: '/api/participants', forms: '/api/forms', calls: '/api/calls', callCards: '/api/calls?cards=1' };
 export type Slice = keyof Records;
 
 const EMPTY_BASE: Base = { modules: [], coordinators: [], settings: DEFAULT_SETTINGS };
@@ -47,7 +48,7 @@ const AFTER: Record<string, { slices: Slice[]; base?: boolean }> = {
   '/api/workshops': { slices: ['workshops', 'participants'] },
   '/api/participants': { slices: ['participants'] },
   '/api/forms': { slices: ['forms'] },
-  '/api/calls': { slices: ['calls'] },
+  '/api/calls': { slices: ['calls', 'callCards'] },
   '/api/excel': { slices: ['applets', 'workshops', 'participants', 'calls'] }, // an Applets, Workshops or Calling import
 };
 
@@ -407,6 +408,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       participants: records.participants ?? NONE,
       forms: records.forms ?? NONE,
       calls: records.calls ?? NONE,
+      callCards: records.callCards ?? NONE,
       authLoading,
       user,
       role,

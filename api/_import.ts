@@ -43,7 +43,7 @@ const DUE_LABEL = 'Due Date';
 const MEET_LABEL = 'Meet Link';
 const RECORDING_LABEL = 'Recording Link';
 /** A cell that says "nothing here" (NA, N/A, —, -, not available): the same as an empty one, in every column. */
-const PLACEHOLDER = /^(n\/?a|n\.a\.?|nil|[-–—]+|not available|not applicable)$/i;
+export const PLACEHOLDER = /^(n\/?a|n\.a\.?|nil|[-–—]+|not available|not applicable)$/i;
 const TICKET_NUMBER = /^([A-Za-z]{2,5})-?(\d{1,6})$/;
 const REQUIRED_CLIENT: readonly string[] = ['companyName', 'personName', 'email', 'phone'];
 

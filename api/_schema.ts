@@ -351,12 +351,20 @@ export const formResponses = pgTable('form_responses', {
   createdAt: createdAt(),
 });
 
+/** A card of the Calling page: a named list of people to phone (Consultation calls, Applet Setup calls ...). Deleting one leaves its contacts without a card. */
+export const callCards = pgTable('call_cards', {
+  id: id(),
+  name: text('name').notNull(),
+  createdAt: createdAt(),
+});
+
 /**
  * A person to phone (the Calling page). Admins keep the list and give each contact to a coordinator, who sees only their own. The status, follow-up,
  * count and last comment are those of the newest call_logs row, kept here so the list needs no second query.
  */
 export const callContacts = pgTable('call_contacts', {
   id: id(),
+  cardId: uuid('card_id').references(() => callCards.id), // null = in no card (emptied when the card is deleted)
   companyName: text('company_name'),
   personName: text('person_name').notNull(), // '' when the name is not known
   phone: text('phone').notNull(), // 10 digits when it is an Indian number, otherwise as typed; several with ' / ' between them; '' when not known

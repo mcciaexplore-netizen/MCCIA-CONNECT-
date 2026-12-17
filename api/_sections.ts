@@ -1,8 +1,8 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { audit, cached, cleanQuestions, db, getUser, HttpError, isUniqueViolation, needEmail, needString, optString, ownedBy, readBody, requireCaller, requireUser, requireViewer, slugify, UUID, type AuthUser } from './_lib.js';
 import { clientIp, refundAttempt, reserveAttempt } from './_limits.js';
-import { applets, applications, callContacts, callLogs, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
-import { answerProblem, BOOKING_MODES, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, contactTitle, kindOfCode, MAX_CALL_COMMENT, normalizePhone, phonesOf, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
+import { applets, applications, callCards, callContacts, callLogs, coordinators, customForms, formResponses, workshopParticipants, workshops } from './_schema.js';
+import { answerProblem, BOOKING_MODES, callNumber, CALL_COMMENT_OPTIONAL, CALL_LABELS, CALL_OUTCOMES, contactTitle, kindOfCode, MAX_CALL_COMMENT, phonesOf, WORKSHOP_CODE, WORKSHOP_STATUSES, type BookingMode, type CallOutcome, type PublicForm, type WorkshopStatus } from '../src/types/index.js';
 
 /**
  * The Applications, Applets, Workshops and Calling pages. They have no function of their own (Vercel Hobby allows 12): /api/applications,
@@ -313,13 +313,22 @@ export const contactValues = (body: Record<string, unknown>) => {
   return {
     companyName: optString(body.companyName) || null,
     personName: optString(body.personName),
-    phone: phones.map((phone) => normalizePhone(phone) ?? phone).join(' / '),
+    phone: phones.map(callNumber).join(' / '),
     email: optString(body.email) ? needEmail(body.email) : null,
     jobTitle: optString(body.jobTitle) || null,
     purpose: optString(body.purpose) || null,
     notes: optString(body.notes) || null,
   };
 };
+
+/** The card a contact goes in, or null for none. */
+export async function cardOf(value: unknown) {
+  const id = optString(value);
+  if (!id) return null;
+  const [row] = UUID.test(id) ? await db.select().from(callCards).where(eq(callCards.id, id)) : [];
+  if (!row) throw new HttpError(404, 'Card not found');
+  return row;
+}
 
 /** The coordinator a contact is given to: an active one, or null for nobody. */
 async function callerOf(value: unknown) {
@@ -379,6 +388,7 @@ export async function markContactBooked(user: AuthUser, contactId: string, ticke
 async function callsApi(req: Request, method: Method, url: URL) {
   if (method === 'GET') {
     const user = await requireUser(req);
+    if (url.searchParams.has('cards')) return await db.select().from(callCards).orderBy(asc(callCards.createdAt), asc(callCards.name));
     const historyOf = url.searchParams.get('history');
     if (historyOf) {
       const [contact] = UUID.test(historyOf) ? await db.select({ id: callContacts.id }).from(callContacts).where(and(eq(callContacts.id, historyOf), ownedBy(user, callContacts.coordinatorId))) : [];
@@ -407,7 +417,8 @@ async function callsApi(req: Request, method: Method, url: URL) {
   if (method === 'POST' && body.action === undefined) {
     const user = await requireUser(req);
     const caller = (await callerOf(user.role === 'coordinator' ? user.coordinatorId : body.coordinatorId)) ?? (await callerInTurn())();
-    const [row] = await db.insert(callContacts).values({ ...contactValues(body), coordinatorId: caller?.id ?? null }).returning();
+    const card = await cardOf(body.cardId);
+    const [row] = await db.insert(callContacts).values({ ...contactValues(body), cardId: card?.id ?? null, coordinatorId: caller?.id ?? null }).returning();
     await audit(user, 'call.added', 'call', row.id, undefined, { name: contactTitle(row), coordinator: caller?.name ?? 'Nobody' });
     return row;
   }
@@ -417,7 +428,8 @@ async function callsApi(req: Request, method: Method, url: URL) {
     const user = await requireCaller(req);
     const before = await ownContact(user, idOf(body, 'Contact'));
     const coordinatorId = user.role === 'super_admin' ? ((await callerOf(body.coordinatorId))?.id ?? null) : before.coordinatorId;
-    const values = { ...contactValues(body), coordinatorId };
+    const cardId = body.cardId === undefined ? before.cardId : ((await cardOf(body.cardId))?.id ?? null);
+    const values = { ...contactValues(body), coordinatorId, cardId };
     const [row] = await db.update(callContacts).set(values).where(eq(callContacts.id, before.id)).returning();
     const changed = (Object.keys(values) as (keyof typeof values)[]).filter((key) => values[key] !== before[key]);
     await audit(user, 'call.updated', 'call', row.id, Object.fromEntries(changed.map((key) => [key, before[key]])), Object.fromEntries(changed.map((key) => [key, values[key]])));
@@ -425,14 +437,38 @@ async function callsApi(req: Request, method: Method, url: URL) {
   }
 
   const user = await requireUser(req, 'super_admin');
-  // { action: 'assign', ids, coordinatorId } and DELETE { ids }: for the rows ticked in the list.
-  if (method === 'DELETE' || body.action === 'assign') {
+
+  // { action: 'card', name, id? }: a new card, or another name for one. { action: 'deleteCard', id }: its contacts stay, without a card.
+  if (method === 'POST' && body.action === 'card') {
+    const name = needString(body.name, 'Card name').slice(0, 80);
+    const before = await cardOf(body.id);
+    const [same] = await db.select({ id: callCards.id }).from(callCards).where(sql`lower(${callCards.name}) = lower(${name})`);
+    if (same && same.id !== before?.id) throw new HttpError(409, `There is already a card called "${name}"`);
+    const [row] = before ? await db.update(callCards).set({ name }).where(eq(callCards.id, before.id)).returning() : await db.insert(callCards).values({ name }).returning();
+    await audit(user, before ? 'call.card_renamed' : 'call.card_created', 'call', row.id, before ? { name: before.name } : undefined, { name });
+    return row;
+  }
+  if (method === 'POST' && body.action === 'deleteCard') {
+    const [gone] = await db.delete(callCards).where(eq(callCards.id, idOf(body, 'Card'))).returning(); // its contacts' card_id is emptied (on delete set null)
+    if (!gone) throw new HttpError(404, 'Card not found');
+    await audit(user, 'call.card_deleted', 'call', gone.id, { name: gone.name });
+    return gone;
+  }
+
+  // { action: 'assign', ids, coordinatorId }, { action: 'move', ids, cardId } and DELETE { ids }: for the rows ticked in the list.
+  if (method === 'DELETE' || body.action === 'assign' || body.action === 'move') {
     const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
     if (!ids.length || ids.length > MAX_CALL_IDS || !ids.every((id) => UUID.test(id))) throw new HttpError(400, `Choose between 1 and ${MAX_CALL_IDS} contacts at a time`);
     if (method === 'DELETE') {
       const gone = await db.delete(callContacts).where(inArray(callContacts.id, ids)).returning({ personName: callContacts.personName, companyName: callContacts.companyName, phone: callContacts.phone }); // their history goes with them (on delete cascade)
       await audit(user, 'call.deleted', 'call', null, { contacts: gone.map(contactTitle).join(', ') });
       return { count: gone.length };
+    }
+    if (body.action === 'move') {
+      const card = await cardOf(body.cardId);
+      const moved = await db.update(callContacts).set({ cardId: card?.id ?? null }).where(inArray(callContacts.id, ids)).returning({ id: callContacts.id });
+      await audit(user, 'call.moved', 'call', card?.id ?? null, undefined, { card: card?.name ?? 'No card', contacts: moved.length });
+      return { count: moved.length };
     }
     const caller = await callerOf(body.coordinatorId);
     const moved = await db.update(callContacts).set({ coordinatorId: caller?.id ?? null }).where(inArray(callContacts.id, ids)).returning({ id: callContacts.id });

@@ -6,17 +6,17 @@ import Modal from '../ui/Modal';
 
 const CHUNK = 100; // the most contacts one request may carry
 
-/** Gives many contacts to one coordinator, or shares them out equally between several (admins). `shown` = what the page's filters show now. */
-export default function BulkAssign({ shown, onClose }: { shown: CallContact[]; onClose: () => void }) {
+/** Gives many contacts to one coordinator, or shares them out equally between several (admins). `contacts` = the open card's, `shown` = what the page's filters show of them now. */
+export default function BulkAssign({ contacts, shown, onClose }: { contacts: CallContact[]; shown: CallContact[]; onClose: () => void }) {
   const { calls, coordinators, mutate } = useData();
-  const [from, setFrom] = useState(calls.some((c) => !c.coordinatorId) ? 'none' : 'shown'); // 'none' = unassigned, 'shown' = the filters, else a coordinator
+  const [from, setFrom] = useState(contacts.some((c) => !c.coordinatorId) ? 'none' : 'shown'); // 'none' = unassigned, 'shown' = the filters, else a coordinator
   const [onlyNew, setOnlyNew] = useState(false);
   const [limit, setLimit] = useState(''); // '' = all of them
   const [to, setTo] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  const held = (id: string | null) => calls.filter((c) => c.coordinatorId === id).length;
-  const source = (from === 'shown' ? shown : calls.filter((c) => (c.coordinatorId ?? 'none') === from)).filter((c) => !onlyNew || c.status === 'new');
+  const held = (id: string | null, of = contacts) => of.filter((c) => c.coordinatorId === id).length;
+  const source = (from === 'shown' ? shown : contacts.filter((c) => (c.coordinatorId ?? 'none') === from)).filter((c) => !onlyNew || c.status === 'new');
   const chosen = source.slice(0, limit ? Number(limit) : undefined);
   const shares = to.map((id, i) => ({ id, name: coordinators.find((c) => c.id === id)?.name ?? '', ids: chosen.filter((_, n) => n % to.length === i).map((c) => c.id) })).filter((s) => s.ids.length);
 
@@ -62,7 +62,7 @@ export default function BulkAssign({ shown, onClose }: { shown: CallContact[]; o
             {coordinators.filter((c) => c.isActive && c.id !== from).map((c) => (
               <label key={c.id} className="flex items-center gap-2 rounded-md border border-line px-3 py-2">
                 <input type="checkbox" checked={to.includes(c.id)} onChange={() => setTo(to.includes(c.id) ? to.filter((id) => id !== c.id) : [...to, c.id])} />
-                {c.name}<span className="ml-auto text-xs text-ink-3">has {held(c.id)}</span>
+                {c.name}<span className="ml-auto text-xs text-ink-3">has {held(c.id, calls)}</span>
               </label>
             ))}
           </div>
