@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { usePageData, useData } from '../../context/DataContext';
+import BulkAssign from '../../components/calling/BulkAssign';
 import CallActions from '../../components/calling/CallActions';
 import CallBadge from '../../components/calling/CallBadge';
 import CallBulkBar from '../../components/calling/CallBulkBar';
@@ -33,6 +34,7 @@ export default function Calling() {
   const [purpose, setPurpose] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [openId, setOpenId] = useState('');
+  const [assigning, setAssigning] = useState(false);
   const [editing, setEditing] = useState<CallContact | 'new' | null>(null);
 
   const today = studioDay(new Date().toISOString());
@@ -82,6 +84,7 @@ export default function Calling() {
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && <SectionExcel section="calls" noun="contacts" />}
+          {isAdmin && calls.length > 0 && <button className="btn" onClick={() => setAssigning(true)}>Bulk assign</button>}
           {!callingOnly && <button className="btn btn-primary" onClick={() => setEditing('new')}>+ Add contact</button>}
         </div>
       </div>
@@ -127,6 +130,7 @@ export default function Calling() {
       )}
       <Pager total={rows.length} page={pageNo} onPage={(next) => { setPageNo(next); bulk.clear(); }} />
       {opened && <CallDrawer key={opened.id} contact={opened} mayCall={mayCall(opened)} onEdit={() => { setEditing(opened); setOpenId(''); }} onClose={() => setOpenId('')} />}
+      {assigning && <BulkAssign shown={rows} onClose={() => { setAssigning(false); bulk.clear(); }} />}
       {editing && <ContactForm contact={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );
